@@ -6,6 +6,7 @@ import {
   type CategoryRow,
   type CreateProductForm,
 } from "./catalog-types";
+import { ProductImageField } from "./product-image-field";
 
 export function ProductCreateForm({
   form,
@@ -13,6 +14,9 @@ export function ProductCreateForm({
   tradeOptions,
   categoriesForTrade,
   busy,
+  imageDataUrl,
+  onImageChange,
+  onImageInvalid,
   onSubmit,
 }: {
   form: CreateProductForm;
@@ -20,9 +24,12 @@ export function ProductCreateForm({
   tradeOptions: string[];
   categoriesForTrade: CategoryRow[];
   busy: boolean;
+  imageDataUrl: string | null;
+  onImageChange: (dataUrl: string | null) => void;
+  onImageInvalid?: (message: string) => void;
   onSubmit: () => void;
 }) {
-  const canSubmit = canSubmitCreateProduct(form);
+  const canSubmit = canSubmitCreateProduct(form, imageDataUrl);
   const trades =
     tradeOptions.length > 0 ? tradeOptions : [form.tradeKey || "mechanic"];
 
@@ -126,6 +133,17 @@ export function ProductCreateForm({
           value={form.description}
           onChange={(e) => onChange({ ...form, description: e.target.value })}
         />
+        <div className="sm:col-span-2 rounded-xl border border-gray-200 dark:border-[#27272a] p-3">
+          <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-gray-500">
+            Product image *
+          </h3>
+          <ProductImageField
+            dataUrl={imageDataUrl}
+            onChange={onImageChange}
+            onInvalid={onImageInvalid}
+            required
+          />
+        </div>
       </div>
       <button
         type="button"

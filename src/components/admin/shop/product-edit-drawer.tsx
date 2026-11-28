@@ -4,8 +4,10 @@ import { DetailDrawer } from "@/components/admin/admin-ui";
 import {
   ADMIN_FIELD_CLASS,
   availabilityLabel,
+  canSaveProductEdit,
   type ProductEditDetail,
 } from "./catalog-types";
+import { ProductImageField } from "./product-image-field";
 
 export function ProductEditDrawer({
   open,
@@ -17,13 +19,13 @@ export function ProductEditDrawer({
   imageDataUrl,
   onClose,
   onSaveAll,
-  onUploadImage,
   onSoftDelete,
   onHardDelete,
   onDetailChange,
   onPriceChange,
   onStockChange,
   onImageChange,
+  onImageInvalid,
 }: {
   open: boolean;
   detail: ProductEditDetail | null;
@@ -34,28 +36,29 @@ export function ProductEditDrawer({
   imageDataUrl: string | null;
   onClose: () => void;
   onSaveAll: () => void;
-  onUploadImage: () => void;
   onSoftDelete: () => void;
   onHardDelete: () => void;
   onDetailChange: (next: ProductEditDetail) => void;
   onPriceChange: (v: string) => void;
   onStockChange: (v: string) => void;
   onImageChange: (dataUrl: string | null) => void;
+  onImageInvalid?: (message: string) => void;
 }) {
   const saving = Boolean(editId && busyId === editId);
   const avail = availabilityLabel(Number(stockEdit) || 0);
+  const canSave = canSaveProductEdit(detail, imageDataUrl);
 
   return (
     <DetailDrawer
       open={open}
       title="Edit product"
-      subtitle="Details, price, stock, and image"
+      subtitle="Details, price, stock, and required image"
       width={480}
       onClose={onClose}
       headerAction={
         <button
           type="button"
-          disabled={!detail || saving}
+          disabled={!detail || saving || !canSave}
           onClick={onSaveAll}
           className="px-3 py-1.5 rounded-lg bg-[#323231] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
         >
@@ -192,35 +195,22 @@ export function ProductEditDrawer({
 
           <section className="rounded-xl border border-gray-200 dark:border-[#27272a] p-3 space-y-2">
             <h3 className="text-[11px] font-bold uppercase tracking-wide text-gray-500">
-              Image
+              Product image *
             </h3>
-            <input
-              type="file"
-              accept="image/*"
-              className="text-xs text-gray-600 dark:text-gray-300"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (!file) {
-                  onImageChange(null);
-                  return;
-                }
-                const reader = new FileReader();
-                reader.onload = () => {
-                  onImageChange(
-                    typeof reader.result === "string" ? reader.result : null,
-                  );
-                };
-                reader.readAsDataURL(file);
-              }}
+            <ProductImageField
+              currentUrl={
+                detail.product.primary_image_url
+                  ? String(detail.product.primary_image_url)
+                  : null
+              }
+              dataUrl={imageDataUrl}
+              onChange={onImageChange}
+              onInvalid={onImageInvalid}
+              required
             />
-            <button
-              type="button"
-              disabled={!imageDataUrl || busyId === `img-${editId}`}
-              onClick={onUploadImage}
-              className="px-3 py-1.5 rounded-lg bg-ona-brand-btn text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
-            >
-              {busyId === `img-${editId}` ? "Uploading…" : "Upload"}
-            </button>
+            <p className="text-[11px] text-gray-500">
+              Save uploads a newly selected image with the rest of the product.
+            </p>
           </section>
 
           <div className="flex gap-2 pt-2">

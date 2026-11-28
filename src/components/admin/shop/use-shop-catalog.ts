@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { useAdminGate } from "@/components/admin/use-admin-gate";
 import {
   EMPTY_CREATE_FORM,
+  canSaveProductEdit,
+  isValidProductImageDataUrl,
   type CatalogProduct,
   type CategoryRow,
   type CreateProductForm,
@@ -34,6 +36,9 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
   const [showCreate, setShowCreate] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
   const [form, setForm] = useState<CreateProductForm>(EMPTY_CREATE_FORM);
+  const [createImageDataUrl, setCreateImageDataUrl] = useState<string | null>(
+    null,
+  );
   const [editId, setEditId] = useState<string | null>(null);
   const [editDetail, setEditDetail] = useState<ProductEditDetail | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -84,27 +89,6 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     [categories, form.tradeKey],
   );
 
-  const createProduct = async () => {
-    setCreateBusy(true);
-    setError(null);
-    setMessage(null);
-    const res = await postCreateProduct(api, form);
-    setCreateBusy(false);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    setMessage(`Created: ${res.data.product?.name || form.name}`);
-    setShowCreate(false);
-    setForm((f) => ({
-      ...EMPTY_CREATE_FORM,
-      tradeKey: f.tradeKey,
-      status: f.status,
-      conditionType: f.conditionType,
-    }));
-    await loadCatalog();
-  };
-
   const openEdit = async (id: string) => {
     setEditId(id);
     setEditDetail(null);
@@ -123,13 +107,65 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     setImageDataUrl(null);
   };
 
+  const createProduct = async () => {
+    setError(null);
+    setMessage(null);
+    if (!isValidProductImageDataUrl(createImageDataUrl)) {
+      setError("Product image is required (PNG, JPEG, or WebP, max 3 MB).");
+      return;
+    }
+    setCreateBusy(true);
+    const res = await postCreateProduct(api, form);
+    if (!res.ok) {
+      setCreateBusy(false);
+      setError(res.message);
+      return;
+    }
+    const productId = String(res.data.product?.id || "");
+    const img = await postProductImage(api, productId, createImageDataUrl!);
+    setCreateBusy(false);
+    if (!img.ok) {
+      setShowCreate(false);
+      setCreateImageDataUrl(null);
+      setForm((f) => ({
+        ...EMPTY_CREATE_FORM,
+        tradeKey: f.tradeKey,
+        status: f.status,
+        conditionType: f.conditionType,
+      }));
+      setError(
+        `Product created but image upload failed: ${img.message}. Add the image in Edit and Save.`,
+      );
+      if (productId) await openEdit(productId);
+      await loadCatalog();
+      return;
+    }
+    setMessage(`Created: ${res.data.product?.name || form.name}`);
+    setShowCreate(false);
+    setCreateImageDataUrl(null);
+    setForm((f) => ({
+      ...EMPTY_CREATE_FORM,
+      tradeKey: f.tradeKey,
+      status: f.status,
+      conditionType: f.conditionType,
+    }));
+    await loadCatalog();
+  };
+
   const closeEdit = () => {
     setEditId(null);
     setEditDetail(null);
+    setImageDataUrl(null);
   };
 
   const saveAll = async () => {
     if (!editId || !editDetail?.variants?.[0]) return;
+    if (!canSaveProductEdit(editDetail, imageDataUrl)) {
+      setError(
+        "Primary image is required. Choose a PNG, JPEG, or WebP (max 3 MB).",
+      );
+      return;
+    }
     setBusyId(editId);
     setError(null);
     const variantId = String(editDetail.variants[0].id);
@@ -151,27 +187,22 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
       return;
     }
     const okStock = await postProductStock(api, editId, variantId, stockEdit);
-    setBusyId(null);
     if (!okStock.ok) {
       setError(okStock.message);
+      setBusyId(null);
       return;
     }
-    setMessage("Product saved");
-    await openEdit(editId);
-    await loadCatalog();
-  };
-
-  const uploadImage = async () => {
-    if (!editId || !imageDataUrl) return;
-    setBusyId(`img-${editId}`);
-    const res = await postProductImage(api, editId, imageDataUrl);
+    if (isValidProductImageDataUrl(imageDataUrl)) {
+      const img = await postProductImage(api, editId, imageDataUrl!);
+      if (!img.ok) {
+        setError(img.message);
+        setBusyId(null);
+        return;
+      }
+      setImageDataUrl(null);
+    }
     setBusyId(null);
-    if (!res.ok) {
-      setError(res.message);
-      return;
-    }
-    setMessage("Image uploaded");
-    setImageDataUrl(null);
+    setMessage("Product saved");
     await openEdit(editId);
     await loadCatalog();
   };
@@ -219,6 +250,7 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     setupRequired,
     error,
     message,
+    setError,
     catalogQ,
     setCatalogQ,
     catalogTrade,
@@ -230,6 +262,8 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     createBusy,
     form,
     setForm,
+    createImageDataUrl,
+    setCreateImageDataUrl,
     tradeOptions,
     categoriesForTrade,
     loadCatalog,
@@ -247,7 +281,6 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     openEdit,
     closeEdit,
     saveAll,
-    uploadImage,
     softDelete,
     hardDelete,
   };

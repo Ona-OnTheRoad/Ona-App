@@ -66,14 +66,50 @@ export const EMPTY_CREATE_FORM: CreateProductForm = {
 export const ADMIN_FIELD_CLASS =
   "w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#18171c] text-xs text-gray-900 dark:text-white focus:border-ona-brand transition-colors";
 
-/** Required fields for POST /api/admin/shop/products. */
-export function canSubmitCreateProduct(form: CreateProductForm): boolean {
+/** Matches adminUploadProductImage server validation. */
+export const PRODUCT_IMAGE_DATA_URL_RE =
+  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export const PRODUCT_IMAGE_HINT =
+  "Image required · PNG, JPEG, or WebP · max 3 MB";
+
+export function isValidProductImageDataUrl(
+  url: string | null | undefined,
+): boolean {
+  if (!url?.trim()) return false;
+  return PRODUCT_IMAGE_DATA_URL_RE.test(url.trim());
+}
+
+export function hasPrimaryProductImage(
+  detail: ProductEditDetail | null | undefined,
+): boolean {
+  const url = detail?.product?.primary_image_url;
+  return Boolean(url && String(url).trim());
+}
+
+/** Edit Save needs an existing primary image or a newly selected valid file. */
+export function canSaveProductEdit(
+  detail: ProductEditDetail | null | undefined,
+  imageDataUrl: string | null | undefined,
+): boolean {
+  if (!detail) return false;
+  return (
+    hasPrimaryProductImage(detail) || isValidProductImageDataUrl(imageDataUrl)
+  );
+}
+
+/** Required fields for create, including a valid product image data URL. */
+export function canSubmitCreateProduct(
+  form: CreateProductForm,
+  imageDataUrl: string | null | undefined,
+): boolean {
   if (!form.name.trim()) return false;
   if (!form.tradeKey.trim()) return false;
   if (!form.categoryId.trim()) return false;
   if (!form.sku.trim()) return false;
   if (form.priceMajor === "" || Number(form.priceMajor) < 0) return false;
   if (!Number.isFinite(Number(form.priceMajor))) return false;
+  if (!isValidProductImageDataUrl(imageDataUrl)) return false;
   return true;
 }
 

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProductCreateForm } from "../product-create-form";
 import { EMPTY_CREATE_FORM } from "../catalog-types";
+import { VALID_IMAGE } from "./can-submit-create-product.test";
 
 afterEach(() => cleanup());
 
@@ -17,25 +18,10 @@ const categories = [
 ];
 
 describe("ProductCreateForm", () => {
-  it("keeps Create disabled until required fields are set, then submits", () => {
+  it("keeps Create disabled without an image, then submits when image is set", () => {
     const onChange = vi.fn();
     const onSubmit = vi.fn();
-
-    const { rerender } = render(
-      <ProductCreateForm
-        form={EMPTY_CREATE_FORM}
-        onChange={onChange}
-        tradeOptions={["mechanic"]}
-        categoriesForTrade={categories}
-        busy={false}
-        onSubmit={onSubmit}
-      />,
-    );
-
-    const disabledBtn = screen.getByRole("button", {
-      name: "Create product",
-    }) as HTMLButtonElement;
-    expect(disabledBtn.disabled).toBe(true);
+    const onImageChange = vi.fn();
 
     const filled = {
       ...EMPTY_CREATE_FORM,
@@ -46,6 +32,27 @@ describe("ProductCreateForm", () => {
       priceMajor: "12000",
     };
 
+    const { rerender } = render(
+      <ProductCreateForm
+        form={filled}
+        onChange={onChange}
+        tradeOptions={["mechanic"]}
+        categoriesForTrade={categories}
+        busy={false}
+        imageDataUrl={null}
+        onImageChange={onImageChange}
+        onSubmit={onSubmit}
+      />,
+    );
+
+    const disabledBtn = screen.getByRole("button", {
+      name: "Create product",
+    }) as HTMLButtonElement;
+    expect(disabledBtn.disabled).toBe(true);
+    expect(
+      screen.getByText(/primary image is required/i),
+    ).toBeTruthy();
+
     rerender(
       <ProductCreateForm
         form={filled}
@@ -53,6 +60,8 @@ describe("ProductCreateForm", () => {
         tradeOptions={["mechanic"]}
         categoriesForTrade={categories}
         busy={false}
+        imageDataUrl={VALID_IMAGE}
+        onImageChange={onImageChange}
         onSubmit={onSubmit}
       />,
     );
