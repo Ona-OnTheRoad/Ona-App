@@ -153,6 +153,8 @@ export type SavedAddress = {
   id: string;
   label: string;
   address_text: string;
+  lat?: number | null;
+  lng?: number | null;
   delivery_zone_code: string | null;
   is_default: boolean;
 };
@@ -171,8 +173,11 @@ export async function shopListAddresses(
 
 export async function shopCreateAddress(opts: {
   userId: string;
+  id?: string;
   label: string;
   addressText: string;
+  lat?: number | null;
+  lng?: number | null;
   isDefault?: boolean;
 }): Promise<SavedAddress> {
   const headers = await authHeaders();
@@ -183,6 +188,18 @@ export async function shopCreateAddress(opts: {
   });
   const data = await parseJson<{ address: SavedAddress }>(res);
   return data.address;
+}
+
+export async function shopDeleteAddress(
+  userId: string,
+  id: string,
+): Promise<void> {
+  const headers = await authHeaders();
+  const res = await authFetch(
+    `/api/addresses?id=${encodeURIComponent(id)}&userId=${encodeURIComponent(userId)}`,
+    { method: "DELETE", headers },
+  );
+  await parseJson<{ deleted: boolean }>(res);
 }
 
 export type DeliveryEstimateView = {

@@ -524,6 +524,12 @@ function tokens(s: string): string[] {
     .filter((t) => t.length > 1);
 }
 
+const GENERIC_LOCALE_TOKENS = new Set(["lagos", "nigeria", "state"]);
+
+function hasWordSequence(haystack: string, needle: string): boolean {
+  return Boolean(haystack && needle) && ` ${haystack} `.includes(` ${needle} `);
+}
+
 /**
  * Score how well `query` matches a known place.
  * Higher = better. 0 = no match.
@@ -532,25 +538,34 @@ export function scoreKnownPlace(query: string, place: KnownPlace): number {
   const q = normalize(query);
   if (!q || q.length < 2) return 0;
 
+  const qTok = tokens(query);
+  const coversEnoughOfQuery = (phrase: string): boolean => {
+    const pTok = tokens(phrase);
+    return pTok.length >= 2 || (qTok.length > 0 && pTok.length / qTok.length >= 0.5);
+  };
+
   const nameN = normalize(place.name);
   const addrN = normalize(place.address);
 
   // Exact / strong substring on name or full address
   if (nameN === q || addrN === q) return 100;
-  if (nameN.startsWith(q) || q.startsWith(nameN)) return 95;
-  if (nameN.includes(q)) return 90;
-  if (addrN.includes(q) || q.includes(addrN)) return 88;
+  if (nameN.startsWith(q)) return 95;
+  if (hasWordSequence(q, nameN) && coversEnoughOfQuery(nameN)) return 95;
+  if (q.length >= 3 && nameN.includes(q)) return 90;
+  if (q.length >= 3 && addrN.includes(q)) return 88;
+  if (hasWordSequence(q, addrN)) return 88;
 
-  // Alias exact / substring
+  // Alias exact / word-boundary / substring (query inside alias, not short alias inside unrelated words)
   for (const a of place.aliases) {
     const an = normalize(a);
     if (an === q) return 92;
-    if (an.startsWith(q) || q.startsWith(an)) return 86;
-    if (an.includes(q) || q.includes(an)) return 80;
+    if (an.startsWith(q)) return 86;
+    if (q.startsWith(`${an} `) && coversEnoughOfQuery(an)) return 86;
+    if (q.length >= 3 && an.includes(q)) return 80;
+    if (hasWordSequence(q, an) && coversEnoughOfQuery(an)) return 80;
   }
 
   // Token overlap (e.g. "akesan bus stop", "allen ave ikeja", "furniture company ajegunle")
-  const qTok = tokens(query);
   if (qTok.length === 0) return 0;
   const corpus = new Set([
     ...tokens(place.name),
@@ -559,11 +574,14 @@ export function scoreKnownPlace(query: string, place: KnownPlace): number {
   ]);
   let hits = 0;
   for (const t of qTok) {
+    // Do not let trailing city/country suffixes (", Lagos", ", Nigeria") count as
+    // a second overlap hit alongside a single generic word like "phase" or "mall".
+    if (GENERIC_LOCALE_TOKENS.has(t)) continue;
     if (corpus.has(t)) hits += 1;
     else {
-      // partial token (e.g. "furnitur", "akesa")
+      // partial token (e.g. "furnitur", "akesa") — avoid matching 2-letter acronyms like "vi" or "ph"
       for (const c of corpus) {
-        if (c.startsWith(t) || t.startsWith(c)) {
+        if ((t.length >= 3 && c.startsWith(t)) || (c.length >= 4 && t.startsWith(c))) {
           hits += 0.6;
           break;
         }

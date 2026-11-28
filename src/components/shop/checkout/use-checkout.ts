@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { PickedLocation } from "@/components/map/location-picker-map";
 import type { CartView } from "@/lib/types/shop-cart";
 import {
   shopCheckout,
@@ -15,8 +16,18 @@ import {
 import { useApp } from "@/lib/store";
 import { useFeedbackToast } from "@/lib/use-feedback-toast";
 
+export type ProfileSavedAddress = {
+  id: string;
+  label: string;
+  address: string;
+  lat: number;
+  lng: number;
+};
+
+const PROFILE_ADDRESSES_KEY = "ona-saved-addresses-v1";
+
 export function useCheckout() {
-  const { accountType, isAuthenticated, backendUserId } = useApp();
+  const { accountType, isAuthenticated, backendUserId, userProfile } = useApp();
   const router = useRouter();
   const ctx = accountType === "professional" ? "professional" : "motorist";
   const [cart, setCart] = useState<CartView | null>(null);
@@ -36,7 +47,11 @@ export function useCheckout() {
   >(null);
   const [estimating, setEstimating] = useState(false);
   const [showNewAddress, setShowNewAddress] = useState(false);
-  const [newAddressText, setNewAddressText] = useState("");
+  const [newPickedLocation, setNewPickedLocation] =
+    useState<PickedLocation | null>(null);
+  const [newAddressLabel, setNewAddressLabel] = useState("Home");
+  const [newAddressNote, setNewAddressNote] = useState("");
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const load = useCallback(async () => {
     if (!isAuthenticated) {
@@ -111,32 +126,139 @@ export function useCheckout() {
     [addresses, addressId],
   );
 
+  const profileAddresses = useMemo<ProfileSavedAddress[]>(() => {
+    const candidates: ProfileSavedAddress[] = [];
+    if (Array.isArray(userProfile?.savedLocations)) {
+      for (const item of userProfile.savedLocations) {
+        candidates.push(item);
+      }
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const uid = backendUserId || userProfile?.email || "guest";
+        const raw = localStorage.getItem(`${PROFILE_ADDRESSES_KEY}:${uid}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as unknown;
+          if (Array.isArray(parsed)) {
+            for (const entry of parsed) {
+              if (entry && typeof entry === "object") {
+                const e = entry as Partial<ProfileSavedAddress>;
+                if (e.id && e.label && e.address) {
+                  candidates.push({
+                    id: String(e.id),
+                    label: String(e.label),
+                    address: String(e.address),
+                    lat: Number(e.lat),
+                    lng: Number(e.lng),
+                  });
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    const existingIds = new Set(addresses.map((a) => a.id));
+    const existingTexts = new Set(
+      addresses.map((a) => a.address_text.trim().toLowerCase()),
+    );
+    const seen = new Set<string>();
+    const out: ProfileSavedAddress[] = [];
+    for (const c of candidates) {
+      const text = (c.address || "").trim();
+      const norm = text.toLowerCase();
+      if (
+        !text ||
+        c.id.endsWith("-default") ||
+        norm === "lagos, nigeria" ||
+        !Number.isFinite(c.lat) ||
+        !Number.isFinite(c.lng) ||
+        existingIds.has(c.id) ||
+        existingTexts.has(norm) ||
+        seen.has(norm)
+      ) {
+        continue;
+      }
+      seen.add(norm);
+      out.push({
+        id: c.id,
+        label: c.label || "Saved",
+        address: text,
+        lat: c.lat,
+        lng: c.lng,
+      });
+    }
+    return out;
+  }, [addresses, backendUserId, userProfile?.email, userProfile?.savedLocations]);
+
   const deliveryFeeMinor = estimate?.freeDelivery
     ? 0
     : (estimate?.deliveryFeeMinor ?? 0);
   const total = subtotalMinor + (itemsCount ? deliveryFeeMinor : 0);
 
-  const createAddress = async () => {
-    if (!backendUserId || !newAddressText.trim()) {
-      setError("Enter an address to continue.");
-      return;
-    }
+  const selectProfileAddress = async (item: ProfileSavedAddress) => {
+    if (!backendUserId || savingAddress) return;
+    setSavingAddress(true);
     setError(null);
     try {
       const created = await shopCreateAddress({
         userId: backendUserId,
-        label: "Home",
-        addressText: newAddressText.trim(),
+        label: item.label || "Home",
+        addressText: item.address.trim(),
+        lat: item.lat,
+        lng: item.lng,
+        isDefault: addresses.length === 0,
+      });
+      setAddresses((prev) => [created, ...prev]);
+      setAddressId(created.id);
+      setPickedZone(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not select address");
+    } finally {
+      setSavingAddress(false);
+    }
+  };
+
+  const createAddress = async () => {
+    if (
+      !backendUserId ||
+      !newPickedLocation ||
+      !newPickedLocation.label.trim() ||
+      !Number.isFinite(newPickedLocation.lat) ||
+      !Number.isFinite(newPickedLocation.lng)
+    ) {
+      setError("Select a valid address from the suggestions.");
+      return;
+    }
+    const note = newAddressNote.trim();
+    const addressText = note
+      ? `${note}, ${newPickedLocation.label.trim()}`
+      : newPickedLocation.label.trim();
+    setSavingAddress(true);
+    setError(null);
+    try {
+      const created = await shopCreateAddress({
+        userId: backendUserId,
+        label: newAddressLabel.trim() || "Home",
+        addressText,
+        lat: newPickedLocation.lat,
+        lng: newPickedLocation.lng,
         isDefault: addresses.length === 0,
       });
       const next = [created, ...addresses];
       setAddresses(next);
       setAddressId(created.id);
       setShowNewAddress(false);
-      setNewAddressText("");
+      setNewPickedLocation(null);
+      setNewAddressNote("");
+      setNewAddressLabel("Home");
       setPickedZone(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not save address");
+    } finally {
+      setSavingAddress(false);
     }
   };
 
@@ -194,8 +316,15 @@ export function useCheckout() {
     estimating,
     showNewAddress,
     setShowNewAddress,
-    newAddressText,
-    setNewAddressText,
+    newPickedLocation,
+    setNewPickedLocation,
+    newAddressLabel,
+    setNewAddressLabel,
+    newAddressNote,
+    setNewAddressNote,
+    savingAddress,
+    profileAddresses,
+    selectProfileAddress,
     subtotalMinor,
     selectedAddress,
     deliveryFeeMinor,

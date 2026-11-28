@@ -8,6 +8,8 @@ type Props = {
   isLight: boolean;
   query: string;
   busy: boolean;
+  searching?: boolean;
+  placeholder?: string;
   showPanel: boolean;
   knownHits: KnownPlace[];
   googleHits: GoogleSuggestion[];
@@ -26,6 +28,8 @@ export function AddressSearchInput({
   isLight,
   query,
   busy,
+  searching = false,
+  placeholder = "Current Location…",
   showPanel,
   knownHits,
   googleHits,
@@ -54,7 +58,7 @@ export function AddressSearchInput({
           }
           if (e.key === "Escape") onEscape();
         }}
-        placeholder="Current Location…"
+        placeholder={placeholder}
         autoComplete="off"
         aria-autocomplete="list"
         className={cn(
@@ -153,6 +157,12 @@ export function AddressSearchInput({
               </button>
             </li>
           ))}
+          {searching && knownHits.length === 0 && googleHits.length === 0 ? (
+            <li className="flex items-center gap-2 px-3 py-2.5 text-[12px] text-ona-muted">
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-[#FF6B35]" />
+              <span>Searching addresses…</span>
+            </li>
+          ) : null}
         </ul>
       ) : null}
     </div>

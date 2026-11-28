@@ -12,10 +12,17 @@ import {
 } from "./saved-addresses-card";
 import { reverseGeocodeLatLng } from "@/lib/google-maps";
 import { navigateBack } from "@/lib/navigation";
+import {
+  shopCreateAddress,
+  shopDeleteAddress,
+  shopListAddresses,
+} from "@/lib/shop/client";
 import { useApp } from "@/lib/store";
 import { toastSuccess } from "@/lib/toast";
 
 const STORAGE_KEY = "ona-saved-addresses-v1";
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const DEFAULT_ADDRESSES: SavedAddressItem[] = [
   {
@@ -96,6 +103,44 @@ export function AddressesScreen() {
     }
     return DEFAULT_ADDRESSES;
   });
+
+  // Sync from user_addresses (Checkout source of truth) on mount
+  useEffect(() => {
+    if (!backendUserId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const dbRows = await shopListAddresses(backendUserId);
+        if (cancelled || dbRows.length === 0) return;
+        const mapped: SavedAddressItem[] = dbRows.map((a, index) => ({
+          id: a.id,
+          label: a.label,
+          address: a.address_text,
+          lat: a.lat ?? 6.5186,
+          lng: a.lng ?? 3.3886,
+          isActive: a.is_default || (!dbRows.some((r) => r.is_default) && index === 0),
+        }));
+        const seenTexts = new Set(
+          mapped.map((m) => m.address.trim().toLowerCase()),
+        );
+        setAddresses((prev) => {
+          const extras = prev.filter(
+            (p) =>
+              !p.id.endsWith("-default") &&
+              !seenTexts.has(p.address.trim().toLowerCase()),
+          );
+          return [...mapped, ...extras];
+        });
+        const def = mapped.find((m) => m.isActive) ?? mapped[0];
+        if (def) setActiveId(def.id);
+      } catch {
+        /* offline or unauthenticated */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [backendUserId]);
 
   // Sync to localStorage and backend
   const persistAddresses = async (list: SavedAddressItem[]) => {
@@ -183,11 +228,28 @@ export function AddressesScreen() {
   // Called when saving current pin under Home, Work, or Custom label
   const handleSavePin = async (finalLabel: string) => {
     setIsSaving(true);
-    const newId = `addr-${Date.now()}`;
+    const addressText = searchQuery.trim() || "Lagos, Nigeria";
+    let savedId = `addr-${Date.now()}`;
+    if (backendUserId) {
+      try {
+        const created = await shopCreateAddress({
+          userId: backendUserId,
+          label: finalLabel,
+          addressText,
+          lat: pin.lat,
+          lng: pin.lng,
+          isDefault: true,
+        });
+        if (created?.id) savedId = created.id;
+      } catch {
+        /* offline fallback keeps local address */
+      }
+    }
+
     const newAddr: SavedAddressItem = {
-      id: newId,
+      id: savedId,
       label: finalLabel,
-      address: searchQuery || "Lagos, Nigeria",
+      address: addressText,
       lat: pin.lat,
       lng: pin.lng,
       isActive: true,
@@ -196,11 +258,13 @@ export function AddressesScreen() {
     // Deactivate previous active items
     const nextList = [
       newAddr,
-      ...addresses.filter((a) => a.label !== finalLabel).map((a) => ({ ...a, isActive: false })),
+      ...addresses
+        .filter((a) => a.id !== savedId && a.label !== finalLabel)
+        .map((a) => ({ ...a, isActive: false })),
     ];
 
     setAddresses(nextList);
-    setActiveId(newId);
+    setActiveId(savedId);
     setManualLocation(finalLabel, { lat: pin.lat, lng: pin.lng });
 
     await persistAddresses(nextList);
@@ -218,6 +282,18 @@ export function AddressesScreen() {
     setSearchQuery(target.address);
     setManualLocation(target.label, { lat: target.lat, lng: target.lng });
 
+    if (backendUserId && UUID_RE.test(target.id)) {
+      void shopCreateAddress({
+        userId: backendUserId,
+        id: target.id,
+        label: target.label,
+        addressText: target.address,
+        lat: target.lat,
+        lng: target.lng,
+        isDefault: true,
+      }).catch(() => {});
+    }
+
     const nextList = addresses.map((a) => ({
       ...a,
       isActive: a.id === id,
@@ -229,6 +305,13 @@ export function AddressesScreen() {
 
   // Called when tapping "Delete" on a saved address
   const handleDelete = async (id: string) => {
+    if (backendUserId && UUID_RE.test(id)) {
+      try {
+        await shopDeleteAddress(backendUserId, id);
+      } catch {
+        /* ignore */
+      }
+    }
     const nextList = addresses.filter((a) => a.id !== id);
     setAddresses(nextList);
     if (activeId === id && nextList.length > 0) {

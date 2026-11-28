@@ -23,10 +23,12 @@ export function AddressAutocomplete({
   value,
   onChange,
   className,
+  placeholder,
 }: {
   value?: PickedLocation | null;
   onChange: (loc: PickedLocation) => void;
   className?: string;
+  placeholder?: string;
 }) {
   const { theme } = useApp();
   const isLight = theme === "light";
@@ -54,6 +56,7 @@ export function AddressAutocomplete({
     knownHits,
     setKnownHits,
     googleHits,
+    searching,
     onQueryChange,
     selectGoogle,
     submitSearch,
@@ -74,7 +77,7 @@ export function AddressAutocomplete({
   const showPanel =
     openSuggest &&
     query.trim().length >= 2 &&
-    (knownHits.length > 0 || googleHits.length > 0);
+    (knownHits.length > 0 || googleHits.length > 0 || searching);
 
   return (
     <div className={cn("flex flex-col gap-2", className)}>
@@ -82,6 +85,8 @@ export function AddressAutocomplete({
         isLight={isLight}
         query={query}
         busy={busy}
+        searching={searching}
+        placeholder={placeholder}
         showPanel={showPanel}
         knownHits={knownHits}
         googleHits={googleHits}

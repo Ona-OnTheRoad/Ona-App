@@ -51,5 +51,35 @@ describe("known-places", () => {
     const resolvedFurniture = resolveKnownPlace("1st price furniture");
     expect(resolvedFurniture).not.toBeNull();
     expect(resolvedFurniture?.name).toBe("1st Price Furniture Company");
+
+    const resolvedVi = resolveKnownPlace("vi");
+    expect(resolvedVi?.id).toBe("victoria-island-adeola-odeku");
+
+    const resolvedViLagos = resolveKnownPlace("vi lagos");
+    expect(resolvedViLagos?.id).toBe("victoria-island-adeola-odeku");
+
+    const resolvedPh = resolveKnownPlace("ph");
+    expect(resolvedPh?.id).toBe("port-harcourt-gra-rivers");
+  });
+
+  it("does not hijack unrelated street addresses containing short aliases like vi or ph", () => {
+    expect(resolveKnownPlace("Norak Tech Ltd. Sylvia Crescent, Lagos, Nigeria")).toBeNull();
+    expect(
+      resolveKnownPlace("Norakay International Services Limited Mopo Road, Sangotedo, Nigeria"),
+    ).toBeNull();
+    expect(
+      resolveKnownPlace("NoraKings SkinCare and Essentials Greenville Estate Road, Lekki, Nigeria"),
+    ).toBeNull();
+    expect(resolveKnownPlace("14 Sylvia Crescent, Lagos")).toBeNull();
+    expect(resolveKnownPlace("Phase 2 Pharmacy, Lagos")).toBeNull();
+
+    const sylviaMatches = matchKnownPlaces("sylvia", 5).map((r) => r.place.id);
+    expect(sylviaMatches).not.toContain("victoria-island-adeola-odeku");
+
+    const phaseMatches = matchKnownPlaces("phase", 5).map((r) => r.place.id);
+    expect(phaseMatches).not.toContain("port-harcourt-gra-rivers");
+
+    const pharmacyMatches = matchKnownPlaces("pharmacy", 5).map((r) => r.place.id);
+    expect(pharmacyMatches).not.toContain("port-harcourt-gra-rivers");
   });
 });

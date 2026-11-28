@@ -81,11 +81,7 @@ export function usePickerSearch({
     if (!window.google?.maps?.places || !mapRef.current) {
       // Geocoder fallback by description
       void (async () => {
-        const known = resolveKnownPlace(s.primary + " " + s.secondary);
-        if (known) {
-          applyKnown(known);
-          return;
-        }
+        if (!window.google?.maps) return;
         setBusy(true);
         try {
           const geocoder = new google.maps.Geocoder();
@@ -102,14 +98,6 @@ export function usePickerSearch({
           setBusy(false);
         }
       })();
-      return;
-    }
-
-    // If Google row is really our address, prefer curated name
-    const knownFromText = resolveKnownPlace(`${s.primary} ${s.secondary}`);
-    if (knownFromText) {
-      applyKnown(knownFromText);
-      sessionTokenRef.current = null;
       return;
     }
 
@@ -133,14 +121,20 @@ export function usePickerSearch({
         }
         const lat = place.geometry.location.lat();
         const lng = place.geometry.location.lng();
-        // Google suggestion → use Google address (curated POI only if user picked from known list)
-        if (place.formatted_address) {
+        // Google suggestion → preserve POI name + address (curated POI only if user picked from known list)
+        const formatted = place.formatted_address?.trim() || "";
+        const placeName = place.name?.trim() || s.primary.trim();
+        if (formatted) {
+          const label =
+            placeName && !formatted.toLowerCase().includes(placeName.toLowerCase())
+              ? `${placeName}, ${formatted}`
+              : formatted;
           applyPick({
             lat,
             lng,
-            label: place.formatted_address,
-            city: place.formatted_address,
-            area: place.name || place.formatted_address,
+            label,
+            city: formatted,
+            area: placeName || formatted,
           });
         } else {
           void reverseGeocode(lat, lng);
