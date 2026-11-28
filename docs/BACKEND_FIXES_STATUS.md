@@ -289,3 +289,9 @@ Code: Vitest for products GET/POST (auth, validation, create) and create-form re
 Approved scope: [review guide](review-guides/admin-shop-hub.md). Completes the hub: Orders console (list/search/filters, refund-attention, detail drawer cancel/refund/delivery) ported from `origin/dev` APIs + UI; courier registry restored with datalist suggestions; Catalog tab retained. Added `admin-orders`, delivery transitions, `shop-events` notify helper; refund gated with `escrow_refund`; refundable statuses expanded.
 
 Code: 10 vitest files / 60 tests green covering products, orders list/detail actions, deliveries (incl. 409), couriers, admin-orders, admin-deliveries, delivery-transitions, create-form. Independent review pending. External: live create product + update delivery + add courier on configured Supabase.
+
+## Admin shop required product images (2026-11-28)
+
+Approved scope: [review guide](review-guides/admin-shop-product-image.md). Create requires a PNG/JPEG/WebP image (max 3 MB) and uploads after product create; edit Save is blocked without a primary image or a new file, and uploads on Save. Shared `ProductImageField` with preview and format hints.
+
+Code: catalog create/edit gate unit tests green. Independent review pending. External: live create/edit with `shop-media` configured; confirm buyer product view shows the image.

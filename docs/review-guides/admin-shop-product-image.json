@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "admin-shop-product-image",
+  "title": "Required admin product images on create and edit",
+  "plan": "docs/review-guides/admin-shop-product-image.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "create-requires-image",
+      "stage": "code",
+      "expectation": "Create product is disabled without a valid PNG/JPEG/WebP data URL; with image + other fields it creates then uploads.",
+      "affectedAreas": [
+        "src/components/admin/shop/product-create-form.tsx",
+        "src/components/admin/shop/use-shop-catalog.ts",
+        "src/components/admin/shop/catalog-types.ts"
+      ],
+      "verification": "Unit tests for canSubmitCreateProduct + create form; source inspection of create-then-upload.",
+      "status": "pass",
+      "evidence": [
+        "can-submit-create-product.test.ts + product-create-form.test.tsx; createProduct posts then postProductImage"
+      ]
+    },
+    {
+      "id": "create-upload-failure",
+      "stage": "code",
+      "expectation": "If create succeeds but image upload fails, the admin sees an error and the product is opened for edit retry.",
+      "affectedAreas": ["src/components/admin/shop/use-shop-catalog.ts"],
+      "verification": "Source inspection.",
+      "status": "pass",
+      "evidence": [
+        "createProduct opens Edit with error when postProductImage fails after create"
+      ]
+    },
+    {
+      "id": "edit-requires-primary",
+      "stage": "code",
+      "expectation": "Edit shows current/preview image; Save is blocked without a primary image or a newly selected valid file; Save uploads a new selection.",
+      "affectedAreas": [
+        "src/components/admin/shop/product-edit-drawer.tsx",
+        "src/components/admin/shop/use-shop-catalog.ts"
+      ],
+      "verification": "Source inspection + canSaveProductEdit unit tests.",
+      "status": "pass",
+      "evidence": [
+        "canSaveProductEdit tests; ProductImageField preview; saveAll uploads when imageDataUrl set"
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Catalog image-related vitest files pass.",
+      "affectedAreas": [],
+      "verification": "vitest on admin shop catalog tests.",
+      "status": "pass",
+      "evidence": [
+        "vitest src/components/admin/shop/__tests__: 2 files / 15 tests passed (2026-11-28)"
+      ]
+    },
+    {
+      "id": "live-image",
+      "stage": "live",
+      "expectation": "Admin create with image shows on catalog list and buyer product view; edit can replace image.",
+      "affectedAreas": [],
+      "verification": "Manual check with shop-media configured.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": ["Independent review; set reviewedCommit."],
+    "external": [
+      "Live create/edit image against configured Supabase shop-media; confirm buyer view."
+    ]
+  }
+}

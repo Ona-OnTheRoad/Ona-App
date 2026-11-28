@@ -26,6 +26,8 @@ export function CatalogPanel(props: CatalogState) {
     createBusy,
     form,
     setForm,
+    createImageDataUrl,
+    setCreateImageDataUrl,
     tradeOptions,
     categoriesForTrade,
     loadCatalog,
@@ -40,10 +42,10 @@ export function CatalogPanel(props: CatalogState) {
     setStockEdit,
     imageDataUrl,
     setImageDataUrl,
+    setError,
     openEdit,
     closeEdit,
     saveAll,
-    uploadImage,
     softDelete,
     hardDelete,
   } = props;
@@ -123,6 +125,9 @@ export function CatalogPanel(props: CatalogState) {
           tradeOptions={tradeOptions}
           categoriesForTrade={categoriesForTrade}
           busy={createBusy}
+          imageDataUrl={createImageDataUrl}
+          onImageChange={setCreateImageDataUrl}
+          onImageInvalid={setError}
           onSubmit={() => void createProduct()}
         />
       ) : null}
@@ -144,13 +149,13 @@ export function CatalogPanel(props: CatalogState) {
         imageDataUrl={imageDataUrl}
         onClose={closeEdit}
         onSaveAll={() => void saveAll()}
-        onUploadImage={() => void uploadImage()}
         onSoftDelete={() => void softDelete()}
         onHardDelete={() => void hardDelete()}
         onDetailChange={setEditDetail}
         onPriceChange={setPriceMajorEdit}
         onStockChange={setStockEdit}
         onImageChange={setImageDataUrl}
+        onImageInvalid={setError}
       />
     </div>
   );
