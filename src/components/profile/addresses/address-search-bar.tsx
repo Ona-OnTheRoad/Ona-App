@@ -130,13 +130,6 @@ export function AddressSearchBar({
     setOpenSuggest(false);
     sessionTokenRef.current = null;
 
-    // Check if known place
-    const known = resolveKnownPlace(fullLabel);
-    if (known) {
-      onSelectPlace({ label: fullLabel, lat: known.lat, lng: known.lng });
-      return;
-    }
-
     // Direct coordinates from server suggestion
     if (suggestion.placeId.startsWith("coords:") || suggestion.placeId.startsWith("osm:")) {
       const parts = suggestion.placeId.split(":");
@@ -169,7 +162,7 @@ export function AddressSearchBar({
 
     // Server-side fallback geocode (via /api/geocode)
     try {
-      const res = await fetch(`/api/geocode?q=${encodeURIComponent(suggestion.primary)}&limit=1`);
+      const res = await fetch(`/api/geocode?q=${encodeURIComponent(fullLabel)}&limit=1`);
       if (res.ok) {
         const data = await res.json();
         const hit = data.results?.[0];

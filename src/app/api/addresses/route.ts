@@ -11,15 +11,19 @@ import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const upsertSchema = z.object({
-  userId: z.string().uuid(),
-  id: z.string().uuid().optional(),
-  label: z.string().min(1).max(40).default("Home"),
-  addressText: z.string().min(1).max(500),
-  lat: z.number().optional().nullable(),
-  lng: z.number().optional().nullable(),
-  isDefault: z.boolean().optional(),
-});
+const upsertSchema = z
+  .object({
+    userId: z.string().uuid(),
+    id: z.string().uuid().optional(),
+    label: z.string().trim().min(1).max(40).default("Home"),
+    addressText: z.string().trim().min(1).max(500),
+    lat: z.number().finite().min(-90).max(90).optional().nullable(),
+    lng: z.number().finite().min(-180).max(180).optional().nullable(),
+    isDefault: z.boolean().optional(),
+  })
+  .refine((d) => (d.lat == null) === (d.lng == null), {
+    message: "Both lat and lng must be provided together",
+  });
 
 export async function GET(req: Request) {
   if (!isSupabaseAdminConfigured()) {
