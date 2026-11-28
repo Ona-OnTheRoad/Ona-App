@@ -126,16 +126,19 @@ export function useCheckout() {
     [addresses, addressId],
   );
 
+  const profileSavedLocations = userProfile?.savedLocations;
+  const profileEmail = userProfile?.email;
+
   const profileAddresses = useMemo<ProfileSavedAddress[]>(() => {
     const candidates: ProfileSavedAddress[] = [];
-    if (Array.isArray(userProfile?.savedLocations)) {
-      for (const item of userProfile.savedLocations) {
+    if (Array.isArray(profileSavedLocations)) {
+      for (const item of profileSavedLocations) {
         candidates.push(item);
       }
     }
     if (typeof window !== "undefined") {
       try {
-        const uid = backendUserId || userProfile?.email || "guest";
+        const uid = backendUserId || profileEmail || "guest";
         const raw = localStorage.getItem(`${PROFILE_ADDRESSES_KEY}:${uid}`);
         if (raw) {
           const parsed = JSON.parse(raw) as unknown;
@@ -191,7 +194,7 @@ export function useCheckout() {
       });
     }
     return out;
-  }, [addresses, backendUserId, userProfile?.email, userProfile?.savedLocations]);
+  }, [addresses, backendUserId, profileEmail, profileSavedLocations]);
 
   const deliveryFeeMinor = estimate?.freeDelivery
     ? 0
