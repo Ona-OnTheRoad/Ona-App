@@ -12,6 +12,9 @@ export function useWallet(backendUserId: string | null | undefined) {
   const [cashoutAmount, setCashoutAmount] = useState("");
   const [cashoutBusy, setCashoutBusy] = useState(false);
   const [cashoutMsg, setCashoutMsg] = useState<string | null>(null);
+  const [cashoutMsgTone, setCashoutMsgTone] = useState<"success" | "error" | null>(
+    null,
+  );
 
   const fetchData = useCallback(async () => {
     if (!backendUserId) {
@@ -61,24 +64,38 @@ export function useWallet(backendUserId: string | null | undefined) {
     if (!cashoutAmount || !backendUserId) return;
     setCashoutBusy(true);
     setCashoutMsg(null);
+    setCashoutMsgTone(null);
     try {
       const { authFetch } = await import("@/lib/api-auth-headers");
       const res = await authFetch("/api/security/cashout", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           userId: backendUserId,
           requestedAmount: Number(cashoutAmount),
         }),
       });
-      const json = await res.json();
-      if (json.ok) {
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        error?: string | { message?: string };
+      } | null;
+      if (json?.ok) {
+        setCashoutMsgTone("success");
         setCashoutMsg("Cashout request submitted. Awaiting admin approval.");
         setCashoutAmount("");
         void fetchData();
       } else {
-        setCashoutMsg(json.error || "Failed");
+        const errText =
+          typeof json?.error === "string"
+            ? json.error
+            : typeof json?.error?.message === "string"
+              ? json.error.message
+              : "Cashout request failed. Please try again.";
+        setCashoutMsgTone("error");
+        setCashoutMsg(errText);
       }
     } catch {
+      setCashoutMsgTone("error");
       setCashoutMsg("Network error");
     }
     setCashoutBusy(false);
@@ -94,6 +111,7 @@ export function useWallet(backendUserId: string | null | undefined) {
     setCashoutAmount,
     cashoutBusy,
     cashoutMsg,
+    cashoutMsgTone,
     handleCopy,
     handleCashout,
   };

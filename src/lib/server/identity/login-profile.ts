@@ -82,14 +82,14 @@ export async function loadOrRepairLoginProfile(
     admin
       .from("motorist_profiles")
       .select(
-        "vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_verified_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
+        "vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_review_status, identity_verified_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
       )
       .eq("user_id", userId)
       .maybeSingle(),
     admin
       .from("repair_pro_profiles")
       .select(
-        "user_id, business_name, primary_service, services, years_experience, bio, service_radius_km, nin_verified, bvn_verified, face_liveness_verified, face_liveness_at, liveness_passed_at, docs_status, docs_rating_boost_applied, certification_file_name, certification_file_url, skills, rating_avg, jobs_completed, labour_prices, pricing_currency, vehicle_focus, guarantor, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
+        "user_id, business_name, primary_service, services, years_experience, bio, service_radius_km, status, verified, nin_verified, bvn_verified, gov_id_review_status, tier2_approved_at, gov_id_kind, gov_id_front_url, face_liveness_verified, face_liveness_at, liveness_passed_at, docs_status, docs_rating_boost_applied, certification_file_name, certification_file_url, skills, rating_avg, jobs_completed, labour_prices, pricing_currency, vehicle_focus, guarantor, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -114,6 +114,7 @@ export async function loadOrRepairLoginProfile(
     vehicles?: import("@/lib/types").MotoristVehicle[] | null;
     nin_verified?: boolean;
     bvn_verified?: boolean;
+    identity_review_status?: string | null;
     identity_verified_at?: string | null;
     created_at?: string;
     bank_name?: string | null;
@@ -127,6 +128,8 @@ export async function loadOrRepairLoginProfile(
         bank_account_name?: string | null;
         bank_account_number?: string | null;
         bank_code?: string | null;
+        gov_id_kind?: string | null;
+        gov_id_front_url?: string | null;
       })
     | null;
 
@@ -164,6 +167,24 @@ export async function loadOrRepairLoginProfile(
       string,
       string | undefined
     >;
+    const proT2Approved =
+      pr?.gov_id_review_status === "approved" ||
+      Boolean(pr?.verified) ||
+      Boolean(pr?.tier2_approved_at) ||
+      pr?.status === "approved" ||
+      mot?.identity_review_status === "approved" ||
+      Boolean(mot?.identity_verified_at);
+    const proIdentityStatus = (
+      proT2Approved
+        ? "approved"
+        : pr?.gov_id_review_status === "rejected" ||
+            mot?.identity_review_status === "rejected"
+          ? "rejected"
+          : pr?.gov_id_review_status === "submitted" ||
+              mot?.identity_review_status === "submitted"
+            ? "submitted"
+            : "none"
+    ) as UserProfile["identityReviewStatus"];
     return {
       profile: profileToUserProfile(p, {
         accountType,
@@ -175,8 +196,14 @@ export async function loadOrRepairLoginProfile(
         bio: pr?.bio || undefined,
         yearsExperience: pr?.years_experience || undefined,
         serviceRadiusKm: pr?.service_radius_km,
-        ninVerified: pr?.nin_verified,
-        bvnVerified: pr?.bvn_verified,
+        ninVerified: pr?.nin_verified || mot?.nin_verified,
+        bvnVerified: pr?.bvn_verified || mot?.bvn_verified,
+        govIdVerified: proT2Approved,
+        identityReviewStatus: proIdentityStatus,
+        identityVerifiedAt:
+          pr?.tier2_approved_at || mot?.identity_verified_at || undefined,
+        govIdKind: pr?.gov_id_kind || undefined,
+        govIdFrontUrl: pr?.gov_id_front_url || undefined,
         faceLivenessVerified: Boolean(pr?.face_liveness_verified),
         faceLivenessAt: pr?.face_liveness_at || pr?.liveness_passed_at || undefined,
         docsStatus:

@@ -7,6 +7,7 @@ interface CashoutCardProps {
   onAmountChange: (val: string) => void;
   busy: boolean;
   msg: string | null;
+  msgTone?: "success" | "error" | null;
   onRequest: () => void;
   isLight?: boolean;
 }
@@ -16,10 +17,20 @@ export function CashoutCard({
   onAmountChange,
   busy,
   msg,
+  msgTone,
   onRequest,
 }: CashoutCardProps) {
   const numericAmount = Number(amount);
-  const isValid = Boolean(amount && numericAmount >= 2000);
+  const isValid = Boolean(
+    amount && Number.isFinite(numericAmount) && numericAmount >= 2000,
+  );
+  const showMinHint = Boolean(amount.trim()) && !isValid;
+  const safeMsg = typeof msg === "string" ? msg : "";
+  const isSuccess =
+    msgTone === "success" ||
+    (!msgTone &&
+      (safeMsg.toLowerCase().includes("submitted") ||
+        safeMsg.toLowerCase().includes("success")));
 
   return (
     <div className="rounded-ona-ctl border border-ona-border dark:border-[#333E4F] bg-ona-surface dark:bg-transparent p-4 shadow-2xs transition-colors">
@@ -46,7 +57,7 @@ export function CashoutCard({
 
         <button
           type="button"
-          disabled={busy || !amount}
+          disabled={busy || !isValid}
           onClick={onRequest}
           className={cn(
             "rounded-ona-ctl px-6 py-3 text-[12px] font-medium transition-all shadow-xs shrink-0",
@@ -59,17 +70,22 @@ export function CashoutCard({
         </button>
       </div>
 
-      {msg ? (
+      {showMinHint ? (
+        <p className="mt-2 text-[11px] text-ona-muted">
+          Minimum cashout is ₦2,000.
+        </p>
+      ) : null}
+
+      {safeMsg ? (
         <div
           className={cn(
             "mt-3 rounded-ona-ctl p-2.5 text-[12px] font-medium leading-snug border",
-            msg.toLowerCase().includes("submitted") ||
-              msg.toLowerCase().includes("success")
+            isSuccess
               ? "bg-ona-success-soft text-ona-success border-ona-success/30"
               : "bg-red-50 dark:bg-red-950/30 text-ona-danger border-ona-danger/30",
           )}
         >
-          {msg}
+          {safeMsg}
         </div>
       ) : null}
     </div>

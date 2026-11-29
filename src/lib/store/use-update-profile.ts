@@ -123,7 +123,15 @@ export function useUpdateProfile(
               area: next.area,
               avatarUrl: next.avatarUrl,
               businessName: next.businessName,
-              bio: isPro ? next.bio : undefined,
+              // Only send bio when the caller is updating it; otherwise a legacy
+              // >144-char bio would fail /api/profile/update validation and block
+              // unrelated edits (e.g. avatar, guarantor, vehicles).
+              bio:
+                isPro && fields.bio !== undefined
+                  ? next.bio
+                    ? next.bio.slice(0, 144)
+                    : ""
+                  : undefined,
               // Pros: send years only when setting for the first time (or non-pro)
               yearsExperience: isPro
                 ? isExperienceUnset(userProfile.yearsExperience) &&
