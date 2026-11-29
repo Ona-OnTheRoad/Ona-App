@@ -7,6 +7,7 @@
  * (never deck-stacked; newest first by time)
  */
 
+import { belowEdgeInset } from "@/lib/safe-area";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -131,7 +132,8 @@ export function NotificationToasts() {
   return (
     <>
       <div
-        className="pointer-events-none absolute inset-x-0 top-2 z-[90] flex flex-col items-center px-4"
+        className="pointer-events-none absolute inset-x-0 z-[90] flex flex-col items-center px-4"
+        style={{ top: belowEdgeInset("0.5rem") }}
         aria-live="polite"
       >
         <div className="flex w-full max-w-[460px] flex-col gap-2">
