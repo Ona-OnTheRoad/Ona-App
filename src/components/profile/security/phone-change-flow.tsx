@@ -90,7 +90,7 @@ export function PhoneChangeFlow({
 
   const sendNewOtp = async () => {
     const cleaned = newPhone.replace(/\D/g, "");
-    if (cleaned.length < 10) {
+    if (cleaned.length < 10 || cleaned.length > 11) {
       setErr("Enter a valid phone number");
       return;
     }
@@ -220,14 +220,19 @@ export function PhoneChangeFlow({
             Enter your new phone number.
           </p>
           <input
+            type="tel"
+            inputMode="numeric"
+            maxLength={11}
             className={fieldClass}
             placeholder="+234 801 234 5678"
             value={newPhone}
-            onChange={(e) => setNewPhone(e.target.value)}
+            onChange={(e) =>
+              setNewPhone(e.target.value.replace(/\D/g, "").slice(0, 11))
+            }
           />
           <button
             type="button"
-            disabled={busy || newPhone.replace(/\D/g, "").length < 10}
+            disabled={busy || newPhone.length < 10 || newPhone.length > 11}
             onClick={sendNewOtp}
             className="h-10 w-full rounded-xl border-0 bg-brand text-[13px] font-bold text-white disabled:opacity-50"
           >

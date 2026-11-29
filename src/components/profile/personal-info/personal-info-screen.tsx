@@ -64,6 +64,7 @@ export function PersonalInfoScreen({ isLight: propIsLight }: PersonalInfoScreenP
             userProfile={userProfile}
             isLight={isLight}
             accessToken={accessToken}
+            updateUserProfile={updateUserProfile}
             onAvatarUpdated={(url) => {
               updateUserProfile({ avatarUrl: url });
               p.setMsg("Profile photo updated.");
