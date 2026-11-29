@@ -519,12 +519,13 @@ describe("cancelUnpaidOrder (H3)", () => {
 });
 
 describe("createShopPaymentAndInit", () => {
+  const ORIGIN = "https://ona.example";
   const args = {
     orderId: O,
     userId: U,
     email: "a@b.co",
     idempotencyKey: `shop-checkout-${O}`,
-    appOrigin: "https://ona.example.com",
+    appOrigin: ORIGIN,
   };
   beforeEach(() => {
     providers.initCharge.mockResolvedValue({
@@ -541,23 +542,46 @@ describe("createShopPaymentAndInit", () => {
     expect(db.tables.shop_payments[0]).toMatchObject({ status: "pending", idempotency_key: args.idempotencyKey });
   });
 
-  it("sends the buyer back to the LIVE origin it was given, never localhost", async () => {
-    await createShopPaymentAndInit(args);
+  it("sends the gateway a return URL on the caller's origin and records it", async () => {
+    await createShopPaymentAndInit({ ...args, appOrigin: `${ORIGIN}/` });
     const call = providers.initCharge.mock.calls[0][0] as { callbackUrl: string };
-    expect(call.callbackUrl.startsWith("https://ona.example.com/shop/checkout/callback?")).toBe(true);
+    expect(call.callbackUrl.startsWith(`${ORIGIN}/shop/checkout/callback?ref=`)).toBe(true);
     expect(call.callbackUrl).not.toContain("localhost");
-    await createShopPaymentAndInit({ ...args, idempotencyKey: "other", appOrigin: "https://ona.example.com/" });
-    const second = providers.initCharge.mock.calls[1][0] as { callbackUrl: string };
-    expect(second.callbackUrl).not.toContain("//shop");
+    expect(db.tables.shop_payments[0].raw_init).toMatchObject({ callbackOrigin: ORIGIN });
   });
 
   it("reuses a still-usable pending payment (double-click safe)", async () => {
     db.tables.shop_payments = [
-      payment({ idempotency_key: args.idempotencyKey, raw_init: { authorizationUrl: "https://pay.example/old" } }),
+      payment({
+        idempotency_key: args.idempotencyKey,
+        raw_init: { authorizationUrl: "https://pay.example/old", callbackOrigin: ORIGIN },
+      }),
     ];
     const r = await createShopPaymentAndInit(args);
     expect(r.reference).toBe("shop_ref_1");
     expect(providers.initCharge).not.toHaveBeenCalled();
+  });
+
+  it("does NOT reuse a pending link created for another origin (e.g. localhost)", async () => {
+    db.tables.shop_payments = [
+      payment({
+        idempotency_key: args.idempotencyKey,
+        raw_init: { authorizationUrl: "https://pay.example/old", callbackOrigin: "http://localhost:3000" },
+      }),
+    ];
+    const r = await createShopPaymentAndInit(args);
+    expect(providers.initCharge).toHaveBeenCalled();
+    expect(r.reference).toBe("shop_new_ref");
+    expect(db.tables.shop_payments[0].status).toBe("cancelled");
+  });
+
+  it("does NOT reuse a legacy pending link that never recorded its origin", async () => {
+    db.tables.shop_payments = [
+      payment({ idempotency_key: args.idempotencyKey, raw_init: { authorizationUrl: "https://pay.example/old" } }),
+    ];
+    const r = await createShopPaymentAndInit(args);
+    expect(providers.initCharge).toHaveBeenCalled();
+    expect(r.reference).toBe("shop_new_ref");
   });
 
   it("retry after a FAILED payment creates a fresh one (no idempotency-key clash)", async () => {

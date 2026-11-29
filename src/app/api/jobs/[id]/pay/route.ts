@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
-import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { serverLogger } from "@/lib/server/structured-logger";
 import { requireUser } from "@/lib/server/auth-utils";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 import {
   cancelOpenPaymentSession,
   startJobEscrowPayment,
@@ -50,14 +50,7 @@ function callbackBase(req: Request, returnOrigin?: string): string {
       /* fall through */
     }
   }
-  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-  const proto =
-    req.headers.get("x-forwarded-proto") ||
-    (host?.includes("localhost") ? "http" : "https");
-  if (host && (host.includes("localhost") || host.includes("127.0.0.1"))) {
-    return `${proto}://${host.split(",")[0].trim()}`;
-  }
-  return resolveAppOrigin(req);
+  return resolveCallbackOrigin(req);
 }
 
 async function resolvePayerEmail(
