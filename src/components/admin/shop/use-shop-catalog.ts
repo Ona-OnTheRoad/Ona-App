@@ -195,8 +195,11 @@ export function useShopCatalog(api: AdminApi, ready: boolean, active: boolean) {
     if (isValidProductImageDataUrl(imageDataUrl)) {
       const img = await postProductImage(api, editId, imageDataUrl!);
       if (!img.ok) {
-        setError(img.message);
+        setError(
+          `Details saved; image upload failed: ${img.message}`,
+        );
         setBusyId(null);
+        await loadCatalog();
         return;
       }
       setImageDataUrl(null);

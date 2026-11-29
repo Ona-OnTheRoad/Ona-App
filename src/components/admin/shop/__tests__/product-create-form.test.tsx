@@ -45,6 +45,9 @@ describe("ProductCreateForm", () => {
       />,
     );
 
+    expect(
+      screen.getByRole("button", { name: "Upload product image" }),
+    ).toBeTruthy();
     const disabledBtn = screen.getByRole("button", {
       name: "Create product",
     }) as HTMLButtonElement;

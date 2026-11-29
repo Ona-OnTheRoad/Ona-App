@@ -66,19 +66,20 @@ export const EMPTY_CREATE_FORM: CreateProductForm = {
 export const ADMIN_FIELD_CLASS =
   "w-full px-3.5 py-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-[#18171c] text-xs text-gray-900 dark:text-white focus:border-ona-brand transition-colors";
 
-/** Matches adminUploadProductImage server validation. */
-export const PRODUCT_IMAGE_DATA_URL_RE =
-  /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+import {
+  isValidProductImageDataUrl,
+  normalizeProductImageDataUrl,
+  parseProductImageDataUrl,
+} from "@/lib/shop/product-image-data-url";
+
+export {
+  isValidProductImageDataUrl,
+  normalizeProductImageDataUrl,
+  parseProductImageDataUrl,
+};
 
 export const PRODUCT_IMAGE_HINT =
   "Image required · PNG, JPEG, or WebP · max 3 MB";
-
-export function isValidProductImageDataUrl(
-  url: string | null | undefined,
-): boolean {
-  if (!url?.trim()) return false;
-  return PRODUCT_IMAGE_DATA_URL_RE.test(url.trim());
-}
 
 export function hasPrimaryProductImage(
   detail: ProductEditDetail | null | undefined,
