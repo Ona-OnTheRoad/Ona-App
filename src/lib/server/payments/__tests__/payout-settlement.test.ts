@@ -4,11 +4,16 @@ import {
   isPayoutAutoRetryExhausted,
   isSettlementInsufficientError,
   isHardPayoutFailure,
+  classifyTransferFailure,
   stableProTransferReference,
   PAYOUT_RETRY_INTERVAL_MS,
   PAYOUT_AUTO_RETRY_WINDOW_MS,
   PAYOUT_MAX_AUTO_RETRIES,
 } from "@/lib/server/payments/payout-settlement";
+import {
+  classifyFlutterwaveTransferRejection,
+  humanizeFlutterwaveTransferError,
+} from "@/lib/server/payments/providers";
 
 describe("payout-settlement constants", () => {
   it("retry interval is 10 minutes", () => {
@@ -159,5 +164,76 @@ describe("stableProTransferReference", () => {
     const ref1 = stableProTransferReference("escrow-abc", "request-def");
     const ref2 = stableProTransferReference("escrow-xyz", "request-def");
     expect(ref1).not.toBe(ref2);
+  });
+});
+
+describe("classifyTransferFailure", () => {
+  // Exact humanized copy stored for job 8213f6eb (2026-11-29): it mentions
+  // "Available balance", "Ledger" and "not enough" although it is a hard block.
+  const blocked = humanizeFlutterwaveTransferError(
+    "Transfer cannot be processed. Please contact your account administrator",
+  );
+
+  it("treats the provider hard_fail code as hard even with balance words", () => {
+    expect(isSettlementInsufficientError(blocked)).toBe(true);
+    expect(classifyTransferFailure({ code: "hard_fail", message: blocked })).toBe(
+      "hard",
+    );
+  });
+
+  it("keeps pending_settlement code and settlement messages as settlement", () => {
+    expect(
+      classifyTransferFailure({ code: "pending_settlement", message: "x" }),
+    ).toBe("settlement");
+    expect(
+      classifyTransferFailure({
+        message: "Flutterwave transfer failed: insufficient Available NGN balance",
+      }),
+    ).toBe("settlement");
+  });
+
+  it("falls back to message heuristics without a code", () => {
+    expect(classifyTransferFailure({ message: "invalid account number" })).toBe(
+      "hard",
+    );
+    expect(classifyTransferFailure({ message: "Something odd happened" })).toBe(
+      "retry",
+    );
+    expect(classifyTransferFailure({})).toBe("retry");
+  });
+});
+
+describe("classifyFlutterwaveTransferRejection", () => {
+  it("treats server errors and rate limits as transient", () => {
+    expect(classifyFlutterwaveTransferRejection(500, "Internal error")).toBe(
+      "pending_settlement",
+    );
+    expect(classifyFlutterwaveTransferRejection(503, "")).toBe(
+      "pending_settlement",
+    );
+    expect(classifyFlutterwaveTransferRejection(429, "Too many requests")).toBe(
+      "pending_settlement",
+    );
+  });
+
+  it("treats balance and IP-policy replies as pending settlement", () => {
+    expect(
+      classifyFlutterwaveTransferRejection(400, "Insufficient balance"),
+    ).toBe("pending_settlement");
+    expect(
+      classifyFlutterwaveTransferRejection(
+        400,
+        "Please enable IP Whitelisting to access this service",
+      ),
+    ).toBe("pending_settlement");
+  });
+
+  it("treats a merchant transfer block as a hard failure", () => {
+    expect(
+      classifyFlutterwaveTransferRejection(
+        400,
+        "Transfer cannot be processed. Please contact your account administrator",
+      ),
+    ).toBe("hard_fail");
   });
 });

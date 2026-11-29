@@ -2,7 +2,6 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { requireUser } from "@/lib/server/auth-utils";
-import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import {
   getOrCreateCart,
@@ -14,6 +13,7 @@ import {
 } from "@/lib/server/shop/orders";
 import { createShopPaymentAndInit } from "@/lib/server/shop/payments";
 import { estimateDelivery } from "@/lib/server/shop/delivery";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -136,7 +136,7 @@ export async function POST(req: NextRequest) {
       customerName: auth.user.user_metadata?.full_name || null,
       customerPhone: auth.user.phone || null,
       idempotencyKey: `shop-checkout-${order.orderId}`,
-      appOrigin: resolveAppOrigin(req),
+      appOrigin: resolveCallbackOrigin(req),
     });
 
     return apiOk({

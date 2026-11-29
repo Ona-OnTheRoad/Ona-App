@@ -8,6 +8,7 @@ import "server-only";
 
 import { exactProviderMinorUnits } from "./provider-amount";
 import type { AppCurrency } from "@/lib/pricing";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 
 export type PaymentProviderId = "paystack" | "flutterwave" | "mock";
 
@@ -354,14 +355,14 @@ export async function initCharge(
     return initFlutterwave(input);
   }
 
-  // Mock checkout lives on the same origin the caller already resolved.
-  const base = (() => {
-    try {
-      return new URL(input.callbackUrl).origin;
-    } catch {
-      return "http://localhost:3000";
-    }
-  })();
+  // Mock checkout lives on the same origin the caller is on; derive it from the
+  // callback URL so it can never point at a different host (e.g. localhost).
+  let base: string;
+  try {
+    base = new URL(input.callbackUrl).origin;
+  } catch {
+    base = resolveCallbackOrigin();
+  }
   const isShop = input.metadata?.kind === "ona_shop";
   const query = new URLSearchParams({
     ref: input.reference,
@@ -900,6 +901,25 @@ export async function findExistingFlutterwaveTransfer(
 }
 
 /**
+ * Classify a Flutterwave Transfer API rejection (non-success JSON reply).
+ * Server errors and rate limits are transient; balance and IP-policy replies
+ * wait for settlement/config; anything else is a hard failure for admin.
+ */
+export function classifyFlutterwaveTransferRejection(
+  httpStatus: number,
+  rawMessage: string,
+): "pending_settlement" | "hard_fail" {
+  if (httpStatus >= 500 || httpStatus === 429) return "pending_settlement";
+  const low = (rawMessage || "").toLowerCase();
+  const pending =
+    low.includes("insufficient") ||
+    low.includes("balance") ||
+    low.includes("available") ||
+    low.includes("ip whitelist");
+  return pending ? "pending_settlement" : "hard_fail";
+}
+
+/**
  * Transfer pro net (87.5% of service) to pro bank after escrow. Flutterwave Transfer API.
  * No Ona-side IP whitelist hard-block. Uses FLUTTERWAVE_TRANSFER_PROXY_URL when set.
  * Platform 5% stays on merchant balance (caller only transfers proPayoutMinor).
@@ -919,6 +939,8 @@ export async function releaseToPro(input: {
   transferRef?: string;
   message?: string;
   code?: "pending_settlement" | "hard_fail" | "ok";
+  /** Unmodified provider/network text, for support diagnostics. */
+  providerMessage?: string;
 }> {
   const provider = resolveProvider();
   if (provider === "mock") {
@@ -1056,6 +1078,7 @@ export async function releaseToPro(input: {
               ok: false,
               code: "pending_settlement",
               message: humanizeFlutterwaveTransferError(lastErr),
+              providerMessage: lastErr,
             };
           }
 
@@ -1106,15 +1129,11 @@ export async function releaseToPro(input: {
             continue;
           }
 
-          const pending =
-            low.includes("insufficient") ||
-            low.includes("balance") ||
-            low.includes("available") ||
-            low.includes("ip whitelist");
           return {
             ok: false,
-            code: pending ? "pending_settlement" : "hard_fail",
+            code: classifyFlutterwaveTransferRejection(res.status, rawMsg),
             message: humanizeFlutterwaveTransferError(rawMsg),
+            providerMessage: `HTTP ${res.status}: ${rawMsg}`.slice(0, 500),
           };
         } catch (e) {
           lastErr = e instanceof Error ? e.message : "Transfer error";
@@ -1125,6 +1144,7 @@ export async function releaseToPro(input: {
             ok: false,
             code: "pending_settlement",
             message: humanizeFlutterwaveTransferError(lastErr),
+            providerMessage: lastErr.slice(0, 500),
           };
         }
       }
@@ -1133,14 +1153,15 @@ export async function releaseToPro(input: {
         ok: false,
         code: "pending_settlement",
         message: humanizeFlutterwaveTransferError(lastErr),
+        providerMessage: lastErr.slice(0, 500),
       };
     } catch (e) {
+      const raw = e instanceof Error ? e.message : "Transfer error";
       return {
         ok: false,
         code: "pending_settlement",
-        message: humanizeFlutterwaveTransferError(
-          e instanceof Error ? e.message : "Transfer error",
-        ),
+        message: humanizeFlutterwaveTransferError(raw),
+        providerMessage: raw.slice(0, 500),
       };
     }
   }

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
-import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { serverLogger } from "@/lib/server/structured-logger";
 import { requireUser } from "@/lib/server/auth-utils";
 import {
@@ -10,6 +9,7 @@ import {
 } from "@/lib/pricing";
 import { createEscrowPayment } from "@/lib/server/payments/escrow-store";
 import { initCharge } from "@/lib/server/payments/providers";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 import { isSamePerson } from "@/lib/server/payments/self-payment-guard";
 import {
   loadIdentityCheck,
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
     }
 
     const reference = `om_${b.requestId.slice(0, 12)}_${Date.now().toString(36)}`;
-    const appUrl = resolveAppOrigin(req);
+    const appUrl = resolveCallbackOrigin(req);
     const callbackUrl = `${appUrl}/payments/callback?ref=${encodeURIComponent(
       reference,
     )}`;

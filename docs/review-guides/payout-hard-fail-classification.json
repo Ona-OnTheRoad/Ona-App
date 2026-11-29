@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "id": "payout-hard-fail-classification",
+  "title": "Blocked payouts go on hold instead of spinning; raw provider error kept; payments console linked",
+  "plan": "docs/review-guides/payout-hard-fail-classification.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "provider-code-authoritative",
+      "stage": "code",
+      "expectation": "When releaseToPro returns code \"hard_fail\", attemptProPayout takes the hard-failure branch (escrow held, payoutStatus failed, job marked payout on hold) even if the humanized message contains settlement words like 'Available balance' or 'Ledger'.",
+      "affectedAreas": [
+        "src/lib/server/payments/payout-settlement.ts"
+      ],
+      "verification": "Unit test on classifyTransferFailure with the exact 'blocked Transfer API' humanized text and code hard_fail returns \"hard\".",
+      "status": "pending",
+      "evidence": [
+        "payout-settlement.test.ts 'treats the provider hard_fail code as hard even with balance words': it asserts the stored humanized text trips isSettlementInsufficientError (the original bug) and that classifyTransferFailure returns \"hard\". Passing locally, uncommitted working tree on fix/payout-hard-fail-classification."
+      ]
+    },
+    {
+      "id": "settlement-unchanged",
+      "stage": "code",
+      "expectation": "code pending_settlement, or no code with a settlement-shaped message, still returns \"settlement\". No code and a non-matching, non-hard message still returns \"retry\". Messages matched by isHardPayoutFailure without a code still return \"hard\".",
+      "affectedAreas": [
+        "src/lib/server/payments/payout-settlement.ts"
+      ],
+      "verification": "Unit tests on classifyTransferFailure.",
+      "status": "pending",
+      "evidence": [
+        "payout-settlement.test.ts classifyTransferFailure settlement/fallback cases pass locally."
+      ]
+    },
+    {
+      "id": "transient-http-not-hard",
+      "stage": "code",
+      "expectation": "A Flutterwave JSON rejection with HTTP 5xx or 429 is returned as code pending_settlement, so it is retried rather than put on hold.",
+      "affectedAreas": [
+        "src/lib/server/payments/providers.ts"
+      ],
+      "verification": "Unit test on the exported status classifier; source inspection of releaseToPro.",
+      "status": "pending",
+      "evidence": [
+        "payout-settlement.test.ts classifyFlutterwaveTransferRejection cases (500/503/429 → pending_settlement; account-administrator block → hard_fail) pass locally."
+      ]
+    },
+    {
+      "id": "raw-provider-error-stored",
+      "stage": "code",
+      "expectation": "releaseToPro returns providerMessage with Flutterwave's unmodified text, and attemptProPayout writes it to payments.meta.lastProviderError on the settlement, hard and retry failure branches.",
+      "affectedAreas": [
+        "src/lib/server/payments/providers.ts",
+        "src/lib/server/payments/payout-settlement.ts"
+      ],
+      "verification": "Source inspection; typecheck.",
+      "status": "pending",
+      "evidence": [
+        "providerMessage returned on every rejection/network path of releaseToPro; lastProviderError added to the three failure branches after the transfer call. Typecheck clean except the pre-existing pglite test (missing local dependency)."
+      ]
+    },
+    {
+      "id": "no-money-logic-change",
+      "stage": "code",
+      "expectation": "No change to amounts, split, fees, VAT, transfer reference, concurrency locks, retry spacing or the retry window in the protected file. The diff is limited to the classification and the lastProviderError field.",
+      "affectedAreas": [
+        "src/lib/server/payments/payout-settlement.ts"
+      ],
+      "verification": "Human review of the protected-file diff (docs/RULES.md §10).",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "on-hold-not-swept",
+      "stage": "code",
+      "expectation": "canRecoverReleaseFromJob returns false for a job whose escrowStatus is payout_on_hold, so the deadline sweep does not re-call the Transfer API; admin retry/force paths are unchanged.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/recovery.ts"
+      ],
+      "verification": "Unit test in payout-recover-guard.test.ts; human review of the protected-folder diff.",
+      "status": "pending",
+      "evidence": [
+        "payout-recover-guard.test.ts 'leaves a payout on hold to the admin' passes locally."
+      ]
+    },
+    {
+      "id": "console-linked",
+      "stage": "code",
+      "expectation": "The admin nav 'Payment Control Center', the dashboard Revenue tile and /admin/payments all lead to /admin/payments/manage; /admin/payments/control-center redirects there.",
+      "affectedAreas": [
+        "src/components/admin/admin-shell/nav-groups.ts",
+        "src/components/admin/care-desk/dashboard-metrics.tsx",
+        "src/app/admin/payments/page.tsx",
+        "src/app/admin/payments/control-center/page.tsx"
+      ],
+      "verification": "Source inspection; grep finds no remaining links to control-center.",
+      "status": "pending",
+      "evidence": [
+        "grep for 'control-center' in src finds no remaining links; control-center/page.tsx is a server redirect (redirect() verified against node_modules/next/dist/docs functions/redirect.md)."
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Full test suite, typecheck and lint pass.",
+      "affectedAreas": [],
+      "verification": "npm run lint && npm run typecheck && npm run test.",
+      "status": "pending",
+      "evidence": [
+        "Local run: lint 0 errors (141 pre-existing warnings); tests 3240 passed, 1 file failed to load: shop-sql.pglite.test.ts, because @electric-sql/pglite is in package.json but not installed locally. That is unrelated and also the only typecheck error source. Status stays pending until a clean CI run."
+      ]
+    },
+    {
+      "id": "live-on-hold",
+      "stage": "live",
+      "expectation": "On the dev host with the Flutterwave block still in place, the pro's job page for 8213f6eb… shows 'Payout on hold' after the next attempt, and payments.meta.lastProviderError holds Flutterwave's raw text.",
+      "affectedAreas": [],
+      "verification": "Open the job as the pro; read-only DB check of the payments row.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-console",
+      "stage": "live",
+      "expectation": "Clicking 'Payment Control Center' in the admin sidebar opens the payments console showing this payout in the failed queue.",
+      "affectedAreas": [],
+      "verification": "Manual admin check on localhost or the dev host.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Human review of the protected-file edits (payout-settlement.ts classification/lastProviderError; job-store/recovery.ts on-hold guard).",
+      "Independent review and a clean CI run against the implementation commit."
+    ],
+    "external": [
+      "Flutterwave dashboard: check IP whitelisting and Transfers via API on the live merchant; local dev calls Flutterwave directly with the live key from the developer's IP, with no transfer proxy.",
+      "After deploy: confirm job 8213f6eb shows 'Payout on hold' with meta.lastProviderError set, then force-release it from /admin/payments/manage once Flutterwave allows transfers.",
+      "Review the four older pending_settlement payouts (Available ₦0 when last tried)."
+    ]
+  }
+}

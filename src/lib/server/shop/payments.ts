@@ -10,6 +10,7 @@ import {
   verifyCharge,
 } from "@/lib/server/payments/providers";
 import type { AppCurrency } from "@/lib/pricing";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 import {
   markShopOrderPaid,
   refundCapturedPayment,
@@ -22,8 +23,11 @@ export async function createShopPaymentAndInit(opts: {
   customerName?: string | null;
   customerPhone?: string | null;
   idempotencyKey?: string;
-  /** Public origin to send the buyer back to after paying (never localhost on a live deploy). */
-  appOrigin: string;
+  /**
+   * Origin the customer is checking out from (see resolveCallbackOrigin).
+   * The gateway returns them here after paying.
+   */
+  appOrigin?: string;
 }): Promise<{
   paymentId: string;
   reference: string;
@@ -46,9 +50,14 @@ export async function createShopPaymentAndInit(opts: {
   const amountMinor = Number(order.total_minor);
   if (amountMinor <= 0) throw new Error("Invalid order total");
 
+  // Where the gateway sends the customer back to. The hosted checkout link
+  // bakes this in when it is created, so it must match where they are now.
+  const appUrl = (opts.appOrigin || resolveCallbackOrigin()).replace(/\/+$/, "");
+
   // Idempotent: reuse a still-usable pending payment for this order. A payment
-  // that already failed/cancelled (or has no checkout link) is never reused,
-  // and its idempotency key is retired so a fresh attempt can be created.
+  // that already failed/cancelled (or has no checkout link, or was created for
+  // a different origin, e.g. localhost vs Vercel) is never reused, and its
+  // idempotency key is retired so a fresh attempt can be created.
   let idempotencyKey = opts.idempotencyKey;
   if (idempotencyKey) {
     const { data: existing } = await sb
@@ -61,10 +70,19 @@ export async function createShopPaymentAndInit(opts: {
         (existing.raw_init as { authorizationUrl?: string } | null)
           ?.authorizationUrl || "",
       );
+      const storedOrigin = String(
+        (existing.raw_init as { callbackOrigin?: string } | null)
+          ?.callbackOrigin || "",
+      ).replace(/\/+$/, "");
+      // A mock payment with no link is resolved in-app, so its origin is moot.
+      const originOk =
+        storedOrigin === appUrl ||
+        (existing.provider === "mock" && !url);
       const usable =
         existing.provider_ref &&
         existing.status === "pending" &&
-        (url || existing.provider === "mock");
+        (url || existing.provider === "mock") &&
+        originOk;
       if (usable) {
         return {
           paymentId: String(existing.id),
@@ -86,7 +104,6 @@ export async function createShopPaymentAndInit(opts: {
   }
 
   const reference = `shop_${opts.orderId.slice(0, 8)}_${Date.now().toString(36)}`;
-  const appUrl = opts.appOrigin.replace(/\/$/, "");
   const callbackUrl = `${appUrl}/shop/checkout/callback?ref=${encodeURIComponent(
     reference,
   )}&order=${encodeURIComponent(opts.orderId)}`;
@@ -124,7 +141,9 @@ export async function createShopPaymentAndInit(opts: {
       amount_minor: amountMinor,
       currency,
       status: "pending",
-      raw_init: init,
+      // callbackOrigin lets a later attempt tell whether this link still
+      // returns to the origin the customer is on.
+      raw_init: { ...init, callbackOrigin: appUrl },
       idempotency_key: idempotencyKey || null,
     })
     .select("id")

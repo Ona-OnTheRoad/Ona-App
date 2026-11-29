@@ -168,6 +168,26 @@ export function isHardPayoutFailure(msg: string | null | undefined): boolean {
   );
 }
 
+/**
+ * Decide how a failed transfer is handled. The provider's own `hard_fail`
+ * code wins: humanized copy can mention balances ("Available", "Ledger")
+ * even for permanent blocks, so message text alone would keep retrying.
+ * Without a code, the message heuristics apply as before.
+ */
+export function classifyTransferFailure(transfer: {
+  code?: string | null;
+  message?: string | null;
+}): "settlement" | "hard" | "retry" {
+  if (transfer.code === "hard_fail") return "hard";
+  if (
+    transfer.code === "pending_settlement" ||
+    isSettlementInsufficientError(transfer.message)
+  ) {
+    return "settlement";
+  }
+  return isHardPayoutFailure(transfer.message) ? "hard" : "retry";
+}
+
 /** Stable FLW transfer reference never changes across retries for same escrow */
 export function stableProTransferReference(
   escrowId: string,
@@ -1088,11 +1108,11 @@ export async function attemptProPayout(input: {
     transfer.message || "transfer_failed",
   ).catch(() => undefined);
 
+  const failureKind = classifyTransferFailure(transfer);
+  const lastProviderError = transfer.providerMessage ?? null;
+
   // Insufficient / settlement-related FLW errors → pending settlement, not hard fail
-  if (
-    isSettlementInsufficientError(transfer.message) ||
-    transfer.code === "pending_settlement"
-  ) {
+  if (failureKind === "settlement") {
     const retryCount = (Number(meta.payoutRetryCount) || 0) + 1;
     const nextRetryAt = nextPayoutRetryAt(retryCount - 1);
     const bal = balances || (await getFlutterwaveNgnBalances());
@@ -1109,6 +1129,7 @@ export async function attemptProPayout(input: {
         proPayoutMinor,
         platformKeptMinor: platformFeeMinor,
         lastReleaseError: transfer.message || "pending_settlement",
+        lastProviderError,
         lastReleaseAt: nowIso(),
         lastAvailableNgn: bal?.available ?? null,
         lastLedgerNgn: bal?.ledger ?? null,
@@ -1138,7 +1159,7 @@ export async function attemptProPayout(input: {
   // Hard failure (bank invalid) or soft retry never double-pay
   const metaStarted = ensureRetryStartedAt(meta);
   const retryCount = (Number(metaStarted.payoutRetryCount) || 0) + 1;
-  const hard = isHardPayoutFailure(transfer.message);
+  const hard = failureKind === "hard";
   const softExhausted =
     !hard &&
     isPayoutAutoRetryExhausted({
@@ -1159,6 +1180,7 @@ export async function attemptProPayout(input: {
         pendingSettlement: false,
         idempotentTransferRef: idempotentRef,
         lastReleaseError: transfer.message || "transfer_failed",
+        lastProviderError,
         lastReleaseAt: nowIso(),
         payoutRetryCount: retryCount,
         nextRetryAt: null,
@@ -1196,6 +1218,7 @@ export async function attemptProPayout(input: {
       pendingSettlement: true,
       idempotentTransferRef: idempotentRef,
       lastReleaseError: transfer.message || "transfer_failed",
+      lastProviderError,
       lastReleaseAt: nowIso(),
       payoutRetryCount: retryCount,
       nextRetryAt: nextPayoutRetryAt(retryCount - 1),
