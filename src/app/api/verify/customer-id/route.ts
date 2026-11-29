@@ -231,7 +231,7 @@ export async function POST(req: Request) {
       status: protectedApply.locked ? "approved_preserved" : "submitted",
       approvalLocked: protectedApply.locked,
       message: protectedApply.locked
-        ? "ID details updated. Care approval remains in place."
+        ? "Your ID details are locked after approval. To change them, contact support."
         : "ID submitted for admin / customer care review.",
       submittedAt: now,
       stored: {

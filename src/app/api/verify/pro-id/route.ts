@@ -6,7 +6,10 @@ import {
   partialGuarantorInputSchema,
   persistGuarantor,
 } from "@/lib/server/identity/guarantor";
-import { protectProClientPatch } from "@/lib/server/identity/protect-approval";
+import {
+  isProSubmitBlocked,
+  protectProClientPatch,
+} from "@/lib/server/identity/protect-approval";
 import {
   idKindForGovId,
   lookupForSubmission,
@@ -91,6 +94,16 @@ export async function POST(req: Request) {
       )
       .eq("user_id", userId)
       .maybeSingle();
+
+    // A pro Care has suspended / blocked / archived cannot submit anything:
+    // the default patch below would otherwise reset them to "pending".
+    if (isProSubmitBlocked(existing)) {
+      return apiFail(
+        "Your account is not active. Please contact support.",
+        403,
+        "account_not_active",
+      );
+    }
 
     if (!existing) {
       await admin.from("repair_pro_profiles").upsert({
@@ -296,7 +309,7 @@ export async function POST(req: Request) {
           : kind === "profile_submit"
             ? `Profile submitted for admin review.${lockedMsg}`
             : protectedApply.locked
-              ? "ID details updated. Care approval remains in place."
+              ? "Your ID details are locked after approval. To change them, contact support."
               : "Document submitted for admin / customer care review.",
       submittedAt: now,
     });

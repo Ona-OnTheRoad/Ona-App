@@ -93,6 +93,50 @@ export function isMotoristT2ApprovedLocked(
   return false;
 }
 
+/**
+ * Identity DATA (numbers, photos, lookup evidence) that the approval vouches
+ * for. Protecting only the verified flags is not enough: with the data still
+ * writable, an approved pro could swap in someone else's NIN/BVN/photo and the
+ * account would keep reading "verified".
+ */
+const PRO_ID_DATA_KEYS = [
+  "gov_id_kind",
+  "gov_id_number",
+  "nin_encrypted",
+  "nin_last4",
+  "gov_id_front_url",
+  "gov_id_back_url",
+  "gov_id_meta",
+  "gov_id_submitted_at",
+] as const;
+
+const PRO_BVN_DATA_KEYS = ["bvn_encrypted", "bvn_last4", "bank_id_number"] as const;
+
+const MOTORIST_ID_DATA_KEYS = [
+  "nin_last4",
+  "bvn_last4",
+  "gov_id_kind",
+  "gov_id_front_url",
+  "gov_id_back_url",
+  "gov_id_number",
+  "bank_id_number",
+  "nin_encrypted",
+  "bvn_encrypted",
+  "identity_country_iso",
+  "gov_id_meta",
+  "identity_submitted_at",
+  "review_checklist",
+] as const;
+
+/** A pro Care has suspended / blocked / archived must not be able to submit anything. */
+export function isProSubmitBlocked(
+  row: Pick<ProApprovalRow, "status" | "pipeline_status"> | null | undefined,
+): boolean {
+  if (!row) return false;
+  const bad = ["suspended", "blocked", "banned", "archived"];
+  return bad.includes(lc(row.status)) || bad.includes(lc(row.pipeline_status));
+}
+
 const PRO_DEMOTE_KEYS = [
   "gov_id_review_status",
   "gov_id_reviewed_at",
@@ -126,11 +170,33 @@ export function protectProClientPatch(
   const accountLocked = isProAccountApprovedLocked(existing) && !resubmitOpen;
   const preserved: string[] = [];
 
-  if (!t2Locked && !accountLocked) {
+  const bvnLocked = existing?.bvn_verified === true && !resubmitOpen;
+  if (!t2Locked && !accountLocked && !bvnLocked) {
     return { patch, locked: false, preserved };
   }
 
   const out = { ...patch };
+
+  if (bvnLocked) {
+    for (const key of PRO_BVN_DATA_KEYS) {
+      if (key in out) {
+        delete out[key];
+        preserved.push(key);
+      }
+    }
+  }
+  if (!t2Locked && !accountLocked) {
+    return { patch: out, locked: true, preserved };
+  }
+
+  if (t2Locked) {
+    for (const key of PRO_ID_DATA_KEYS) {
+      if (key in out) {
+        delete out[key];
+        preserved.push(key);
+      }
+    }
+  }
 
   if (t2Locked) {
     // Never demote T2 from client
@@ -208,6 +274,12 @@ export function protectMotoristClientPatch(
   if (!locked) return { patch, locked: false, preserved };
 
   const out = { ...patch };
+  for (const key of MOTORIST_ID_DATA_KEYS) {
+    if (key in out) {
+      delete out[key];
+      preserved.push(key);
+    }
+  }
   for (const key of [
     "identity_review_status",
     "identity_verified_at",
