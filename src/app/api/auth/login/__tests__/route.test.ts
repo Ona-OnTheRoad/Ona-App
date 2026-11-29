@@ -64,7 +64,7 @@ describe("POST /api/auth/login characterization", () => {
     expect(mocks.ensureRole.mock.calls.map(c => c[2])).toEqual(["motorist", "repair_pro"]);
     expect(sb.calls.map(c => c.table)).toEqual(["profiles", "motorist_profiles", "repair_pro_profiles", "profiles", "motorist_profiles", "repair_pro_profiles"]);
     expect(sb.calls.every(c => c.steps.some(s => s.method === "eq" && s.args[1] === "user-1"))).toBe(true);
-    expect(sb.calls[1].steps[0].args).toEqual(["vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_verified_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code"]);
+    expect(sb.calls[1].steps[0].args).toEqual(["vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_review_status, identity_verified_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code"]);
   });
 
   it("maps professional fields and falls back to customer bank", async () => {

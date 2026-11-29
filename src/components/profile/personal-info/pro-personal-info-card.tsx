@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { AlertCircle, Camera, ChevronRight, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarFileInput } from "@/components/profile/shared/avatar-picker";
@@ -27,7 +27,6 @@ export function ProPersonalInfoCard({
   onAvatarUpdated,
   onError,
 }: ProPersonalInfoCardProps) {
-  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const { proLive, setProLive, proServices } = useApp();
   const [liveBusy, setLiveBusy] = useState(false);
@@ -81,10 +80,9 @@ export function ProPersonalInfoCard({
       {/* Tier-aware verification status notice */}
       {banner ? (
         banner.actionable && banner.href ? (
-          <button
-            type="button"
-            onClick={() => router.push(banner.href!)}
-            className={`w-full rounded-ona-card border p-3.5 flex items-start gap-3 text-left transition-opacity hover:opacity-90 active:scale-[0.995] cursor-pointer ${bannerToneClasses}`}
+          <Link
+            href={banner.href}
+            className={`w-full rounded-ona-card border p-3.5 flex items-start gap-3 text-left transition-opacity hover:opacity-90 active:scale-[0.995] ${bannerToneClasses}`}
           >
             <AlertCircle
               className={`w-5 h-5 shrink-0 mt-0.5 ${
@@ -98,7 +96,7 @@ export function ProPersonalInfoCard({
               </p>
             </div>
             <ChevronRight className="w-4 h-4 shrink-0 mt-0.5 text-ona-muted" />
-          </button>
+          </Link>
         ) : (
           <div
             className={`rounded-ona-card border p-3.5 flex items-start gap-3 ${bannerToneClasses}`}
