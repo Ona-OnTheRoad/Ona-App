@@ -105,13 +105,14 @@ export async function POST(req: Request) {
       );
     }
 
+    // A Service Pro profile is only ever created by the Pro signup (age, bank,
+    // NIN/BVN and phone checks). Creating it here would let any customer skip them.
     if (!existing) {
-      await admin.from("repair_pro_profiles").upsert({
-        user_id: userId,
-        primary_service: parsed.data.primaryService || "mechanic",
-        status: "pending",
-        pipeline_status: "draft",
-      });
+      return apiFail(
+        "You don't have a Service Pro account yet. Finish Service Pro signup first.",
+        409,
+        "needs_signup",
+      );
     }
 
     // Default pending only for net-new unapproved rows protect-approval will re-assert approved

@@ -464,6 +464,8 @@ export async function apiAcceptOffer(input: {
   jobId: string;
   side: "repair_pro" | "motorist";
   actorId: string;
+  /** Id of the offer shown to the user; the server refuses if it is no longer the latest. */
+  expectedOfferId: string;
 }) {
   const res = await jobFetch(`/api/jobs/${input.jobId}/offer`, {
     method: "POST",
@@ -471,6 +473,7 @@ export async function apiAcceptOffer(input: {
       action: "accept",
       side: input.side,
       actorId: input.actorId,
+      expectedOfferId: input.expectedOfferId,
     }),
   });
   return parse<{ job: JobRecord }>(res);

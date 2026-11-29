@@ -74,12 +74,19 @@ describe("the real parties are unaffected", () => {
     expect(m.placeOffer).toHaveBeenCalledWith(expect.objectContaining({ side: "motorist", actorId: "customer-1" }));
   });
 
+  it("an accept without the offer the user saw is refused (400) and binds no price", async () => {
+    m.user = "pro-1";
+    const res = await post({ action: "accept", side: "repair_pro", actorId: "pro-1" });
+    expect(res.status).toBe(400);
+    expect(m.acceptOffer).not.toHaveBeenCalled();
+  });
+
   it("the assigned Pro reads the job, places an offer and accepts", async () => {
     m.user = "pro-1";
     expect((await GET(new Request("http://localhost/api/jobs/job-1"), ctx)).status).toBe(200);
     expect((await post({ action: "place", side: "repair_pro", actorId: "pro-1", amountMajor: 8000 })).status).toBe(200);
-    expect((await post({ action: "accept", side: "repair_pro", actorId: "pro-1" })).status).toBe(200);
-    expect(m.acceptOffer).toHaveBeenCalledWith(expect.objectContaining({ by: "repair_pro", actorId: "pro-1" }));
+    expect((await post({ action: "accept", side: "repair_pro", actorId: "pro-1", expectedOfferId: "offer-1" })).status).toBe(200);
+    expect(m.acceptOffer).toHaveBeenCalledWith(expect.objectContaining({ by: "repair_pro", actorId: "pro-1", expectedOfferId: "offer-1" }));
   });
 
   it("a party still cannot claim the other side", async () => {

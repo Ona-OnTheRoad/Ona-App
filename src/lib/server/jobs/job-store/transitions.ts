@@ -154,9 +154,17 @@ export async function applyEvent(
       job.escrowStatus === "held" ||
       job.escrowStatus === "release_pending"
     ) {
+      // Claim the status change atomically BEFORE moving money. If the other
+      // party changed the job first this throws JobWriteConflictError and no
+      // refund has happened, so the job and the escrow can never disagree.
+      await persist(updated);
       const { refundJobEscrow } = await import("./payments");
-      await refundJobEscrow(updated);
-      updated.escrowStatus = "refunded";
+      const outcome = await refundJobEscrow(updated);
+      // Only mirror "refunded" when the ledger really flipped (a payout that
+      // already left stays visible to ops instead of looking refunded).
+      if (!outcome || outcome.ledgerRefunded) {
+        updated.escrowStatus = "refunded";
+      }
     }
   }
   if (next === "expired") {
@@ -242,6 +250,9 @@ export async function applyEvent(
     };
 
     const payoutJob = { ...confirmedBase, satisfiedAt: ts };
+    // Claim "satisfied" atomically BEFORE starting any payout: a double-tap or a
+    // concurrent dispute/cancel loses here (JobWriteConflictError) and no money moves.
+    await persist(confirmedBase);
     const { releaseJobEscrow } = await import("./payments");
     const payoutPromise = releaseJobEscrow(payoutJob);
     const PAYOUT_BUDGET_MS = 10_000;
@@ -256,6 +267,13 @@ export async function applyEvent(
     const finishFromPayout = async (
       payout: PayoutResult,
     ): Promise<JobRecord> => {
+      // We claimed "satisfied" above; a harmless write since then (rating, read
+      // receipt) bumps the version. Money has already moved, so follow the live
+      // version instead of failing the customer's confirmation.
+      const live = await getJob(job.id);
+      if (live && live.status === "satisfied") {
+        confirmedBase.jobVersion = live.jobVersion;
+      }
       if (payout.ok) {
         const released: JobRecord = {
           ...confirmedBase,
@@ -358,6 +376,27 @@ export async function applyEvent(
       return pending;
     }
 
+    if (!raced.p.ok && !raced.p.pendingSettlement) {
+      // Hard fail (bad bank etc.): we already claimed "satisfied", so bounce back
+      // to completed with funds held, exactly like the background path does.
+      const fresh = (await getJob(job.id)) ?? confirmedBase;
+      await persist({
+        ...fresh,
+        status: "completed",
+        satisfiedAt: null,
+        escrowStatus: "held",
+        updatedAt: nowIso(),
+        statusHistory: [
+          ...fresh.statusHistory,
+          {
+            status: "completed",
+            at: nowIso(),
+            by: "system",
+            note: `payout_hard_fail:${raced.p.message || "unknown"}`,
+          },
+        ],
+      });
+    }
     return finishFromPayout(raced.p);
   }
   if (next === "released") {
@@ -412,9 +451,12 @@ export async function applyEvent(
     }
   }
   if (next === "refunded") {
-    updated.escrowStatus = "refunded";
+    // Same ordering rule: claim the status, then move money.
+    await persist(updated);
     const { refundJobEscrow } = await import("./payments");
-    await refundJobEscrow(updated);
+    const outcome = await refundJobEscrow(updated);
+    updated.escrowStatus =
+      !outcome || outcome.ledgerRefunded ? "refunded" : updated.escrowStatus;
   }
 
   return persist(updated);

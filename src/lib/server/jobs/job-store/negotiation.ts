@@ -121,6 +121,8 @@ export async function acceptOffer(input: {
   jobId: string;
   by: "motorist" | "repair_pro";
   actorId: string;
+  /** The offer the accepting user was looking at. Refuses if it is no longer the latest. */
+  expectedOfferId: string;
 }): Promise<{ job: JobRecord } | { error: string; status?: number }> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const job = await getJob(input.jobId);
@@ -132,6 +134,14 @@ export async function acceptOffer(input: {
       return { error: "No offer to accept yet." };
     }
     const last = job.offers[job.offers.length - 1];
+    // Never bind someone to a price they did not see: the other side may have
+    // countered between the screen render and the tap.
+    if (last.id !== input.expectedOfferId) {
+      return {
+        error: "The price just changed. Review the new offer before accepting.",
+        status: 409,
+      };
+    }
     // Accepting party must be the other side
     if (last.side === input.by) {
       return { error: "You cannot accept your own offer. Wait for a counter." };

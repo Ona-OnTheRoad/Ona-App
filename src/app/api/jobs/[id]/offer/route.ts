@@ -15,6 +15,8 @@ const bodySchema = z.object({
   amountMajor: z.number().int().min(1).max(999_999).optional(),
   // Client idempotency sticker retries of the same offer reuse it
   clientOfferId: z.string().min(1).max(100).optional().nullable(),
+  // Required for "accept": the id of the offer the user saw on screen.
+  expectedOfferId: z.string().min(1).max(100).optional(),
 });
 
 export async function POST(
@@ -64,10 +66,14 @@ export async function POST(
       return apiOk({ job: res.job });
     }
 
+    if (!b.expectedOfferId) {
+      return apiFail("expectedOfferId required to accept", 400, "offer_id_required");
+    }
     const res = await acceptOffer({
       jobId: id,
       by: side,
       actorId: auth.userId,
+      expectedOfferId: b.expectedOfferId,
     });
     if ("error" in res) return apiFail(res.error, res.status || 400);
     return apiOk({ job: res.job });

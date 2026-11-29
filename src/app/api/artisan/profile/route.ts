@@ -160,12 +160,14 @@ export async function PATCH(req: Request) {
     .eq("user_id", b.userId)
     .maybeSingle();
 
+  // Only the Service Pro signup creates this row (with its identity and bank
+  // checks). Never create it from a profile edit.
   if (!existing) {
-    await supabase.from("repair_pro_profiles").upsert({
-      user_id: b.userId,
-      primary_service: "mechanic",
-      pipeline_status: "draft",
-    });
+    return apiFail(
+      "You don't have a Service Pro account yet. Finish Service Pro signup first.",
+      409,
+      "needs_signup",
+    );
   }
 
   const patch: Record<string, unknown> = {

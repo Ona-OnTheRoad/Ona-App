@@ -97,6 +97,7 @@ export function NegotiationFooter({
                   jobId: job.id,
                   side: mySide,
                   actorId,
+                  expectedOfferId: last.id,
                 }),
               )
             }

@@ -365,11 +365,22 @@ export async function POST(req: Request) {
     );
   }
 
+  // Pro fields may only be written for someone who already is a Service Pro
+  // (has the signup-created row). A customer sending labourPrices/businessName
+  // must not get a Pro profile created as a side effect.
+  const { data: proRowProbe } = await admin
+    .from("repair_pro_profiles")
+    .select("user_id")
+    .eq("user_id", userId)
+    .maybeSingle();
+  const mayWriteProFields = isRepairPro || Boolean(proRowProbe);
+
   if (
-    role === "repair_pro" ||
-    b.labourPrices ||
-    b.businessName != null ||
-    (hasBankPatch && isRepairPro)
+    mayWriteProFields &&
+    (role === "repair_pro" ||
+      b.labourPrices ||
+      b.businessName != null ||
+      (hasBankPatch && isRepairPro))
   ) {
     const labourPrices: Record<string, number> = {};
     if (b.labourPrices) {
