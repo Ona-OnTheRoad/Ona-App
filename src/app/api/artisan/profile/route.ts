@@ -30,18 +30,30 @@ const patchSchema = z.object({
   serviceRadiusKm: z.number().optional(),
   lat: z.number().optional().nullable(),
   lng: z.number().optional().nullable(),
+  /** Client may only submit its own profile for review (see CLIENT_PIPELINE_MOVES). */
   pipelineStatus: z.string().optional(),
   guarantor: partialGuarantorInputSchema.optional(),
   tools: z.array(z.unknown()).optional(),
   portfolio: z.array(z.unknown()).optional(),
-  govIdMeta: z.record(z.string(), z.unknown()).optional(),
-  skillProof: z.record(z.string(), z.unknown()).optional().nullable(),
-  // livenessPassedAt is intentionally not accepted: only the server's provider
-  // check in /api/liveness/verify may set Tier 3 liveness.
-  pipelineNotes: z.string().optional(),
-  bankName: z.string().optional(),
-  bankCode: z.string().optional(),
+  // Deliberately NOT accepted from the client (unknown keys are ignored):
+  //  - bankName / bankCode: payout destination changes need the proof,
+  //    duplicate-account and holder-name checks in /api/profile/update.
+  //  - pipelineNotes: Care's notes; they also decide whether a "resubmit"
+  //    window is open, so a client must never write them.
+  //  - govIdMeta / skillProof: identity and document evidence only enters
+  //    through /api/verify/* so it can be reviewed.
+  //  - livenessPassedAt: only the provider check in /api/liveness/verify may
+  //    set Tier 3 liveness.
 });
+
+/**
+ * The only pipeline moves a pro may make themselves. Every other stage
+ * (verification, review, approval, rejection, suspension) belongs to Care.
+ */
+const CLIENT_PIPELINE_MOVES: Record<string, string[]> = {
+  draft: ["submitted"],
+  rejected: ["submitted"],
+};
 
 export async function GET(req: Request) {
   const auth = await requireUser(req);
@@ -169,26 +181,24 @@ export async function PATCH(req: Request) {
   if (b.lng !== undefined) patch.lng = b.lng;
   if (b.tools !== undefined) patch.tools = b.tools;
   if (b.portfolio !== undefined) patch.portfolio = b.portfolio;
-  if (b.govIdMeta !== undefined) patch.gov_id_meta = b.govIdMeta;
-  if (b.skillProof !== undefined) patch.skill_proof = b.skillProof;
-  if (b.pipelineNotes !== undefined) patch.pipeline_notes = b.pipelineNotes;
-  if (b.bankName !== undefined) patch.bank_name = b.bankName;
-  if (b.bankCode !== undefined) patch.bank_code = b.bankCode;
 
   if (b.pipelineStatus) {
-    const from = (existing?.pipeline_status || "draft") as ProPipelineStatus;
-    const to = b.pipelineStatus as ProPipelineStatus;
-    if (!canTransitionPipeline(from, to) && from !== to) {
-      return apiFail(
-        `Invalid pipeline transition ${from} → ${to}`,
-        400,
-        "invalid_transition",
-      );
+    const from = (existing?.pipeline_status || "draft") as string;
+    const to = b.pipelineStatus;
+    if (from !== to) {
+      const allowed =
+        CLIENT_PIPELINE_MOVES[from]?.includes(to) &&
+        canTransitionPipeline(from as ProPipelineStatus, to as ProPipelineStatus);
+      if (!allowed) {
+        return apiFail(
+          `You cannot move your profile from ${from} to ${to}. Only Care can do that.`,
+          403,
+          "invalid_transition",
+        );
+      }
+      patch.pipeline_status = to;
+      if (to === "submitted") patch.submitted_at = new Date().toISOString();
     }
-    patch.pipeline_status = to;
-    if (to === "submitted") patch.submitted_at = new Date().toISOString();
-    if (to === "approved") patch.approved_at = new Date().toISOString();
-    if (to === "rejected") patch.rejected_at = new Date().toISOString();
   }
 
   const { data, error } = await supabase
