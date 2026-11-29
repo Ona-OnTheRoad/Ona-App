@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { normalizeNgPhone } from "@/lib/server/africastalking";
-import { emailOtpKey, isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
+import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
@@ -66,7 +66,7 @@ async function markPhoneVerified(
 
 /**
  * Verify OTP for profile changes / post-switch re-OTP (NOT a new sign-in session).
- * Validates against phone_otps; demo 336699 when isDemoOtpAllowed().
+ * Validates against phone_otps. There is no demo code.
  * On phone success, sets profiles + side-table phone_verified.
  */
 export async function POST(req: Request) {
@@ -98,19 +98,6 @@ export async function POST(req: Request) {
       : emailOtpKey(parsed.data.target.trim().toLowerCase());
 
   if (!dest) return apiFail("Invalid target", 400);
-
-  const demoOk = isDemoOtp(codeClean) && isDemoOtpAllowed(channel);
-  if (demoOk) {
-    await supabase
-      .from("phone_otps")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("phone", dest)
-      .is("consumed_at", null);
-    if (channel === "phone") {
-      await markPhoneVerified(supabase, dest);
-    }
-    return apiOk({ verified: true, demoUsed: true });
-  }
 
   const { data: rows, error } = await supabase
     .from("phone_otps")

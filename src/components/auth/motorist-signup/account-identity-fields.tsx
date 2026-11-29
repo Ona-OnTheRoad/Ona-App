@@ -117,7 +117,7 @@ export function AccountIdentityFields({ f }: { f: MotoristFields }) {
         </p>
       ) : null}
 
-      <OnaField label="Email address" error={fieldErrors.email}>
+      <OnaField label="Email address (optional)" error={fieldErrors.email}>
         {({ id, describedBy, invalid }) => (
           <OnaInput
             id={id}
@@ -132,11 +132,10 @@ export function AccountIdentityFields({ f }: { f: MotoristFields }) {
               setEmail(e.target.value);
               setFieldError("email", null);
             }}
-            onBlur={() => setFieldError("email", emailError(email))}
+            onBlur={() => setFieldError("email", emailError(email, true))}
             placeholder="name@example.com"
             type="email"
             autoComplete="email"
-            required
           />
         )}
       </OnaField>

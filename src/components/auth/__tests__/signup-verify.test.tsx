@@ -56,7 +56,7 @@ describe("SignupVerify", () => {
     expect(api.send).toHaveBeenCalledWith(PHONE);
     expect(screen.getByText(/4567/)).toBeTruthy();
     expect((screen.getByRole("button", { name: /resend code \(\d+s\)/i }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "Skip for now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
   });
 
   it("does not text again when the user comes back within the code's lifetime", async () => {
@@ -104,7 +104,7 @@ describe("SignupVerify", () => {
     await waitFor(() => expect(toasts.error).toHaveBeenCalledWith("Incorrect code."));
     await waitFor(() => expect(boxes().every((b) => b.value === "")).toBe(true));
     expect(loadSignupDraft()?.phoneProof).toBeUndefined();
-    expect(screen.getByRole("button", { name: "Skip for now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
     // And the user can try again.
     api.verify.mockResolvedValue({ ok: true, phone: PHONE, proof: "p.s" });
     await waitFor(() => expect(boxes()[0].disabled).toBe(false));
@@ -123,12 +123,12 @@ describe("SignupVerify", () => {
     expect(nav.go).toHaveBeenCalledWith("/signup");
   });
 
-  it("offers Try again when the first send fails, keeps Skip available, and can recover", async () => {
+  it("offers Try again when the first send fails, has no Skip, and can recover", async () => {
     api.send.mockResolvedValueOnce({ ok: false, error: "We couldn't send the SMS right now.", code: "sms_failed" });
     render(<SignupVerify />);
     await screen.findByRole("button", { name: "Try again" });
     expect(toasts.error).toHaveBeenCalledWith("We couldn't send the SMS right now.");
-    expect(screen.getByRole("button", { name: "Skip for now" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
     api.send.mockResolvedValue(sentOk);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(boxes()).toHaveLength(6));
@@ -143,32 +143,32 @@ describe("SignupVerify", () => {
     expect(toasts.info).toHaveBeenCalledWith("Please wait 12s");
   });
 
-  it("skips straight to role selection without verifying anything", async () => {
+  it("offers no way to skip: Continue only appears once the number is verified", async () => {
     render(<SignupVerify />);
     await waitFor(() => expect(boxes()[0].disabled).toBe(false));
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
-    expect(nav.go).toHaveBeenCalledWith("/login/role");
-    expect(api.verify).not.toHaveBeenCalled();
-    expect(loadSignupDraft()?.phoneProof).toBeUndefined();
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    expect(nav.go).not.toHaveBeenCalled();
   });
 
-  it("when verification is unavailable it says so, shows no dead boxes, and Skip still works", async () => {
+  it("when verification is unavailable it says so, shows no dead boxes, and only offers Try again", async () => {
     api.send.mockResolvedValue({ ok: false, error: "unavailable", code: "sms_unavailable" });
     render(<SignupVerify />);
     await screen.findByText(/isn.t available right now/i);
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
     expect(toasts.error).not.toHaveBeenCalled(); // not an error the user caused
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
-    expect(nav.go).toHaveBeenCalledWith("/login/role");
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    api.send.mockResolvedValue(sentOk);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(boxes()).toHaveLength(6));
   });
 
-  it("skips even when the code could not be sent at all", async () => {
+  it("cannot be skipped even when the code could not be sent at all", async () => {
     api.send.mockResolvedValue({ ok: false, error: "down", code: "sms_failed" });
     render(<SignupVerify />);
     await screen.findByRole("button", { name: "Try again" });
-    fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
-    expect(nav.go).toHaveBeenCalledWith("/login/role");
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    expect(nav.go).not.toHaveBeenCalled();
   });
 
   it("shows an already-verified number as done without texting again", async () => {

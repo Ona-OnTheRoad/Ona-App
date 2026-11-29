@@ -7,7 +7,6 @@ import "server-only";
 import { randomInt } from "crypto";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
-import { isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
 import type {
   ContactChangeRequest,
   UserSession,
@@ -174,13 +173,8 @@ export async function createContactChangeRequest(
   } catch {
     /* */
   }
-  const otpChannel = input.changeType === "phone" ? "phone" : "email";
-  const oldCode = isDemoOtpAllowed(otpChannel)
-    ? "336699"
-    : String(randomInt(100000, 999999));
-  const newCode = isDemoOtpAllowed(otpChannel)
-    ? "336699"
-    : String(randomInt(100000, 999999));
+  const oldCode = String(randomInt(100000, 999999));
+  const newCode = String(randomInt(100000, 999999));
   try {
     if (isSupabaseAdminConfigured()) {
       const sb = createServiceSupabase();
@@ -339,10 +333,7 @@ export async function verifyContactChangeCode(
   const mem = contactRequests.get(id);
   if (mem) {
     const validCode = target === "old" ? mem.oldCode : mem.newCode;
-    const demoOk =
-      isDemoOtp(code) &&
-      isDemoOtpAllowed(mem.changeType === "phone" ? "phone" : "email");
-    if (code !== validCode && !demoOk) {
+    if (code !== validCode) {
       mem.codeAttempts += 1;
       return { ok: false, error: "Invalid verification code" };
     }
@@ -369,10 +360,7 @@ export async function verifyContactChangeCode(
     const sb = createServiceSupabase();
     const req = await getContactChangeRequest(id);
     if (!req) return { error: "not_found" };
-    const demoOk =
-      isDemoOtp(code) &&
-      isDemoOtpAllowed(req.changeType === "phone" ? "phone" : "email");
-    if (!demoOk) {
+    {
       const { data: check } = await sb
         .from("contact_change_requests")
         .select("old_code,new_code")

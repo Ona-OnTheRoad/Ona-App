@@ -42,8 +42,14 @@ export function useSignup(
             }
           : profile;
 
-      if (!normalized.email?.trim() || !normalized.password) {
-        return "Email and password are required to create your account.";
+      // Customers may sign up without an email; Service Pros may not.
+      if (
+        !normalized.password ||
+        (normalized.accountType === "professional" && !normalized.email?.trim())
+      ) {
+        return normalized.accountType === "professional"
+          ? "Email and password are required to create your account."
+          : "A password is required to create your account.";
       }
 
       // Hard requirement: live Supabase write no silent local-only signup
@@ -137,8 +143,8 @@ export function useSignup(
         docsStatus: normalized.docsStatus,
         certificationFileName: normalized.certificationFileName,
         certificationFileDataUrl: certData,
-        // From the optional "Verify your number" step. The server only honours it
-        // for exactly this phone and ignores anything stale or invalid.
+        // From the compulsory "Verify your number" step. The server refuses a new
+        // account unless this is a valid, unexpired proof for exactly this phone.
         phoneProof: loadSignupDraft()?.phoneProof || undefined,
         // Dual role: keep motorist when adding Service Pro (and vice versa)
         keepOtherRole: true,

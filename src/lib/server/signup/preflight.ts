@@ -1,3 +1,4 @@
+import { isPlaceholderEmail } from "@/lib/placeholder-email";
 import "server-only";
 import { apiFail } from "@/lib/server/api-json";
 import { findPhoneOwners } from "@/lib/server/otp/phone-owners";
@@ -60,6 +61,8 @@ export type AttachResolution = {
 export async function resolveAttachUser(
   input: SignupInput,
   email: string,
+  /** The caller typed a real address (not the hidden placeholder). */
+  hasRealEmail = false,
 ): Promise<AttachResolution | Response> {
   // ── Dual-role attach: same logged-in user adds the other role ─────────────
   // Prefer session token so we NEVER create a second auth user (anti-fraud).
@@ -83,6 +86,12 @@ export async function resolveAttachUser(
     const sessionEmail = String(tokUser.user.email || "")
       .trim()
       .toLowerCase();
+    // A phone-only account (hidden placeholder address) adding a role that needs a
+    // real email: keep the typed address. It replaces the placeholder in
+    // createOrAttachUser, but only after the account password is verified.
+    if (isPlaceholderEmail(sessionEmail) && hasRealEmail) {
+      return { attachUserId, email };
+    }
     if (sessionEmail && sessionEmail !== email) {
       // Reject pure hijack attempts; dual attach rebinds to the session identity.
       if (input.keepOtherRole === false) {

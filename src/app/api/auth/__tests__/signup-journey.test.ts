@@ -123,13 +123,15 @@ const verifyCode = (code: string, phone = PHONE, ip?: string) =>
 const motorist = (extra: Record<string, unknown> = {}) => ({
   email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "motorist",
   gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba",
-  vehicleMake: "Toyota", vehicleModel: "Corolla", ...extra,
+  vehicleMake: "Toyota", vehicleModel: "Corolla",
+  phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
 });
 const pro = (extra: Record<string, unknown> = {}) => ({
   email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "professional",
   gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba", businessName: "Ada Autos",
   primaryService: "mechanic", services: ["mechanic"], bio: "Engine work", yearsExperience: "5",
-  guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" }, ...extra,
+  guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" },
+  phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
 });
 const createAccount = (body: Record<string, unknown>) => post(signup, "/api/auth/signup", body);
 
@@ -227,11 +229,12 @@ describe("happy path: verify the number, then sign up", () => {
     expect(rows("profiles")[0].phone).toBe(PHONE);
   });
 
-  it("skipping verification still creates the account, unverified", async () => {
-    const res = await createAccount(motorist());
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(rows("profiles")[0].phone_verified).toBeUndefined();
+  it("skipping verification is not possible: no account is created without a proof", async () => {
+    const res = await createAccount(motorist({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(h.createUser).not.toHaveBeenCalled();
+    expect(rows("profiles")).toHaveLength(0);
   });
 });
 
@@ -309,10 +312,10 @@ describe("wrong, expired and abused codes", () => {
     expect((await send.json()).error.code).toBe("sms_unavailable");
     const v = await verifyCode("336699");
     expect(v.status).toBe(400);
-    // ...and signup still works, unverified.
-    const res = await createAccount(motorist());
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
+    // ...so nobody can sign up: there is no proof to present.
+    const res = await createAccount(motorist({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
   });
 
   it("a login-namespace code cannot mint a signup proof", async () => {
@@ -331,29 +334,29 @@ describe("wrong, expired and abused codes", () => {
 });
 
 describe("proof integrity across the journey", () => {
-  it("a proof for another number is ignored: account created, unverified", async () => {
+  it("a proof for another number is refused: no account", async () => {
     const proof = await getProof("+2348099999999");
     const res = await createAccount(motorist({ phoneProof: proof }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
   });
 
-  it("changing the number after verifying drops verification (proof is number-bound)", async () => {
+  it("changing the number after verifying is refused (proof is number-bound)", async () => {
     const proof = await getProof();
     const res = await createAccount(motorist({ phone: "+2348077777777", phoneProof: proof }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(rows("profiles")[0].phone).toBe("+2348077777777");
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(rows("profiles")).toHaveLength(0);
   });
 
-  it("an expired proof and a tampered proof are ignored, not errors", async () => {
+  it("an expired proof and a tampered proof are refused", async () => {
     const stale = issuePhoneProof(PHONE, Date.now() - 3 * 60 * 60 * 1000).proof;
     const good = issuePhoneProof(PHONE).proof;
     for (const p of [stale, good.slice(0, -3) + "AAA", "garbage"]) {
       newDb();
       const res = await createAccount(motorist({ phoneProof: p }));
-      expect(res.status).toBe(200);
-      expect((await res.json()).data.extras.phoneVerified).toBe(false);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.code).toBe("phone_not_verified");
     }
   });
 
@@ -361,8 +364,8 @@ describe("proof integrity across the journey", () => {
     const proof = await getProof();
     process.env.OTP_PROOF_SECRET = "rotated-secret";
     const res = await createAccount(motorist({ phoneProof: proof }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
   });
 
   it("replaying a proof cannot create a second account on the same number", async () => {
@@ -433,13 +436,13 @@ describe("providers, budgets and limits", () => {
     expect((await verifyCode(lastCode())).status).toBe(200);
   });
 
-  it("no SMS provider and no demo: unavailable (503), signup itself is never blocked", async () => {
+  it("no SMS provider and no demo: unavailable (503), and signup is blocked without a proof", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     const send = await sendCode();
     expect(send.status).toBe(503);
     expect(h.deliver).not.toHaveBeenCalled();
-    expect((await createAccount(motorist())).status).toBe(200);
+    expect((await createAccount(motorist({ phoneProof: undefined }))).status).toBe(400);
   });
 
   it("the second SMS provider alone is enough to offer verification", async () => {
@@ -455,13 +458,13 @@ describe("providers, budgets and limits", () => {
     delete process.env.TERMII_BASE_URL;
   });
 
-  it("global daily SMS budget exhausted: 503 sms_busy, no SMS sent, signup still possible", async () => {
+  it("global daily SMS budget exhausted: 503 sms_busy, no SMS sent, signup blocked without a proof", async () => {
     h.limits.block = "signup-otp-budget:";
     const res = await sendCode();
     expect(res.status).toBe(503);
     expect((await res.json()).error.code).toBe("sms_busy");
     expect(h.deliver).not.toHaveBeenCalled();
-    expect((await createAccount(motorist())).status).toBe(200);
+    expect((await createAccount(motorist({ phoneProof: undefined }))).status).toBe(400);
   });
 
   it("per-IP and per-number caps return 429 before any SMS is spent", async () => {

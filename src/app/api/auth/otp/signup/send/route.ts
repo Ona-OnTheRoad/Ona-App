@@ -16,7 +16,6 @@ import {
 } from "@/lib/server/otp/signup-otp";
 import { isPhoneProofConfigured } from "@/lib/server/otp/phone-proof";
 import { canonicalPhone } from "@/lib/server/phone-match";
-import { DEMO_OTP_CODE, isDemoFallbackAllowed } from "@/lib/auth/demo-otp";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { formatWait } from "@/lib/format-wait";
@@ -73,17 +72,14 @@ export async function POST(req: Request) {
   const phone = canonicalPhone(parsed.data.phone);
   if (!phone) return apiFail("Enter a valid phone number (e.g. +234…)", 400);
 
-  // The demo code is a development convenience only. In production a signup code
-  // must come from a real SMS, otherwise "verified" would mean nothing. In
-  // development it stands in when there is no SMS provider or the send fails,
-  // whatever OTP_DEMO_MODE says.
-  const demoAllowed = isDemoFallbackAllowed({ devOnly: true });
+  // A signup code must come from a real SMS, in every environment: phone
+  // verification is compulsory, so a demo code would make "verified" meaningless.
   // Any configured SMS provider counts (the delivery layer fails over between them).
   const smsReady = isSmsConfigured();
-  if ((!smsReady && !demoAllowed) || !isPhoneProofConfigured()) {
+  if (!smsReady || !isPhoneProofConfigured()) {
     console.error("otp.signup.unavailable: SMS provider or proof secret not configured");
     return apiFail(
-      "Phone verification isn't available right now. You can skip for now and verify later.",
+      "Phone verification isn't available right now. Please try again later.",
       503,
       "sms_unavailable",
     );
@@ -172,15 +168,14 @@ export async function POST(req: Request) {
       if (!budget.ok) {
         console.error("otp.signup.daily_budget_exhausted");
         return apiFail(
-          "Phone verification is busy right now. You can skip for now and verify later.",
+          "Phone verification is busy right now. Please try again later.",
           503,
           "sms_busy",
         );
       }
     }
 
-    const useDemoCode = demoAllowed && !smsReady;
-    const code = useDemoCode ? DEMO_OTP_CODE : String(randomInt(100000, 999999));
+    const code = String(randomInt(100000, 999999));
     const consumeOpenCodes = () =>
       supabase
         .from("phone_otps")
@@ -200,37 +195,24 @@ export async function POST(req: Request) {
 
     if (await storeCode(code)) return apiFail("Could not create a code. Try again.", 500);
 
-    let delivery: "sms" | "demo" = "demo";
-    if (smsReady) {
-      const sms = await deliverOtp({
-        channel: "phone",
-        to: phone,
-        code,
-        origin: appOrigin(req),
+    const sms = await deliverOtp({
+      channel: "phone",
+      to: phone,
+      code,
+      origin: appOrigin(req),
+    });
+    if (!sms.ok) {
+      // Never claim "sent" when the gateway refused: log the cause (no code, masked number).
+      console.error("otp.signup.sms_failed", {
+        to: maskDest(phone),
+        error: sms.error,
       });
-      if (sms.ok) {
-        delivery = "sms";
-      } else {
-        // Never claim "sent" when the gateway refused: log the cause (no code, masked number).
-        console.error("otp.signup.sms_failed", {
-          to: maskDest(phone),
-          error: sms.error,
-        });
-        if (!demoAllowed) {
-          await consumeOpenCodes();
-          return apiFail(
-            "We couldn't send the SMS right now. You can try again, or skip and verify later.",
-            502,
-            "sms_failed",
-          );
-        }
-        // Development fallback: the code that never arrived is replaced by
-        // the demo code, so it is the one that verifies.
-        console.error("otp.signup.demo_fallback: demo code stored instead");
-        if (await storeCode(DEMO_OTP_CODE)) {
-          return apiFail("Could not create a code. Try again.", 500);
-        }
-      }
+      await consumeOpenCodes();
+      return apiFail(
+        "We couldn't send the SMS right now. Please try again.",
+        502,
+        "sms_failed",
+      );
     }
 
     return apiOk({
@@ -238,8 +220,8 @@ export async function POST(req: Request) {
       phone,
       expiresInSec: SIGNUP_OTP_TTL_SEC,
       resendInSec: SIGNUP_OTP_RESEND_SEC,
-      delivery,
-      message: delivery === "sms" ? "Code sent by SMS." : "Code sent.",
+      delivery: "sms",
+      message: "Code sent by SMS.",
     });
   } catch (e) {
     return (

@@ -338,28 +338,21 @@ describe("the code step", () => {
     expect(h.deliver).not.toHaveBeenCalled();
   });
 
-  it("in local development the demo code works end to end", async () => {
+  it("in local development with no SMS provider it is unavailable: there is no demo code", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     vi.stubEnv("NODE_ENV", "development");
     const s = await send();
-    expect(s.status).toBe(200);
-    expect((await s.json()).data.delivery).toBe("demo");
-    const v = await verify("336699");
-    expect(v.status).toBe(200);
-    expect((await change({ bankProof: (await v.json()).data.bankProof })).status).toBe(200);
+    expect(s.status).toBe(503);
+    expect((await verify("336699")).status).not.toBe(200);
   });
 
-  it("in local development with OTP_DEMO_MODE=false a failed SMS falls back to the demo code", async () => {
+  it("in local development a failed SMS is a 502, never a stored demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    process.env.OTP_DEMO_MODE = "false";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "false";
     h.deliver.mockResolvedValueOnce({ ok: false, error: "SMS HTTP 401" });
     const s = await send();
-    expect(s.status).toBe(200);
-    expect((await s.json()).data.delivery).toBe("demo");
-    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("demo code stored instead");
-    expect((await verify("336699")).status).toBe(200);
+    expect(s.status).toBe(502);
+    expect((await verify("336699")).status).not.toBe(200);
   });
 
   it("in production the demo flag cannot turn a failed SMS into a demo code", async () => {

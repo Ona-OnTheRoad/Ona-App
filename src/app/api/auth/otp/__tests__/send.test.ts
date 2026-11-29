@@ -186,17 +186,10 @@ describe("POST /api/auth/otp/send, live SMS", () => {
   });
 });
 
-describe("POST /api/auth/otp/send, demo / rollout behaviour", () => {
-  it("with demo explicitly switched on and no SMS provider, issues the demo code and sends nothing", async () => {
+describe("POST /api/auth/otp/send, no demo code", () => {
+  it("fails clearly (not silently) when no provider is configured, even with the old demo flags on", async () => {
     process.env.OTP_DEMO_MODE = "true";
-    const res = await call(phoneBody);
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.delivery).toBe("demo");
-    expect(sms.send).not.toHaveBeenCalled();
-    expect(storedHash()).toHaveLength(64);
-  });
-
-  it("fails clearly (not silently) in production when no provider is configured and demo is off", async () => {
+    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
     const res = await call(phoneBody);
     expect(res.status).toBe(503);
     expect((await res.json()).error.code).toBe("otp_delivery_unavailable");
@@ -204,12 +197,19 @@ describe("POST /api/auth/otp/send, demo / rollout behaviour", () => {
     expect(sms.send).not.toHaveBeenCalled();
   });
 
-  it("keeps the email channel on the demo code only while demo is switched on and no email provider exists", async () => {
+  it("fails clearly in production when no provider is configured", async () => {
+    const res = await call(phoneBody);
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("otp_delivery_unavailable");
+    expect(dbCfg.inserts).toHaveLength(0);
+    expect(sms.send).not.toHaveBeenCalled();
+  });
+
+  it("the email channel is unavailable too when no email provider exists", async () => {
     process.env.OTP_DEMO_MODE = "true";
     dbCfg.profiles = [{ id: "u1", email: "ada@example.com", is_active: true }];
     const res = await call({ channel: "email", target: "ada@example.com" });
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.delivery).toBe("email_demo");
-    expect(sms.send).not.toHaveBeenCalled();
+    expect(res.status).toBe(503);
+    expect(dbCfg.inserts).toHaveLength(0);
   });
 });

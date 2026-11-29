@@ -53,7 +53,7 @@ const patchSchema = z.object({
 
 export async function PATCH(req: Request) {
   try {
-    // Dispute final decision requires temporary password unlock (336699)
+    // Dispute final decision requires a sensitive-action unlock
     const { session } = await requireSensitiveAction("dispute_resolve", req);
     const parsed = patchSchema.safeParse(await req.json());
     if (!parsed.success) return apiFail("Invalid body", 400);

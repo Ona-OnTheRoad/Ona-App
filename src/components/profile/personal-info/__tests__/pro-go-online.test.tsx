@@ -13,7 +13,7 @@ import { ProPersonalInfoCard } from "../pro-personal-info-card";
 const renderCard = () =>
   render(
     <ProPersonalInfoCard
-      userProfile={{ fullName: "Test Pro", services: ["mechanic"] } as never}
+      userProfile={{ fullName: "Test Pro", email: "pro@ona.test", services: ["mechanic"] } as never}
       accessToken="t"
       onAvatarUpdated={() => {}}
       onError={() => {}}

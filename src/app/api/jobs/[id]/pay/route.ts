@@ -68,7 +68,12 @@ async function resolvePayerEmail(
       .eq("id", motoristId)
       .maybeSingle();
     const em = String(data?.email || "").trim();
-    return em.includes("@") ? em : null;
+    if (em.includes("@")) return em;
+    // A phone-only customer has no profile email. The gateway still needs an
+    // address, so use the account's internal one (receipts to it simply bounce).
+    const { data: authUser } = await sb.auth.admin.getUserById(motoristId);
+    const internal = String(authUser?.user?.email || "").trim();
+    return internal.includes("@") ? internal : null;
   } catch (error) {
     serverLogger.warn("job.payment.email_lookup_unavailable", {
       operation: "resolve_payer_email",

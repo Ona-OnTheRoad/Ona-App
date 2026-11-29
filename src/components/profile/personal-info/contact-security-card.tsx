@@ -1,7 +1,7 @@
 "use client";
 
 import { PhoneChangeFlow } from "@/components/profile/security/phone-change-flow";
-import { EmailChangeFlow } from "@/components/profile/security/email-change-flow";
+import { EmailRow } from "@/components/profile/security/email-row";
 import { PasswordChangeFlow } from "@/components/profile/security/password-change-flow";
 import type { UpdateUserProfile } from "@/components/profile/shared/types";
 import type { UserProfile } from "@/lib/types";
@@ -39,13 +39,11 @@ export function ContactSecurityCard({
         />
 
         {/* Email row & verification flow */}
-        <EmailChangeFlow
+        <EmailRow
           isLight={isLight}
-          currentEmail={userProfile.email}
-          isEmailVerified={!!userProfile.emailVerified}
-          guarantorName={userProfile.guarantor?.fullName}
+          userProfile={userProfile}
           accessToken={accessToken}
-          onEmailChanged={(e) => updateUserProfile({ email: e })}
+          updateUserProfile={updateUserProfile}
         />
 
         {/* Password row & change flow */}

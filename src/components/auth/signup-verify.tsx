@@ -47,9 +47,9 @@ type Phase =
   | "sending"
   /** A code is on its way: boxes are live. */
   | "ready"
-  /** The first request failed: offer a retry (skipping stays available). */
+  /** The first request failed: offer a retry. */
   | "failed"
-  /** The server has no way to send codes (e.g. SMS not configured yet): only Skip. */
+  /** The server has no way to send codes right now: try again later. */
   | "unavailable"
   /** Number proven: Continue. */
   | "verified"
@@ -62,7 +62,8 @@ type Phase =
  * the signup draft (never a password, never a session); the account is created
  * later with that proof and starts out with the phone already verified.
  *
- * Always skippable: nothing here can block creating an account.
+ * Compulsory: there is no skip. The server also refuses to create an account
+ * without the proof (phone_not_verified).
  */
 export function SignupVerify() {
   const router = useRouter();
@@ -200,11 +201,7 @@ export function SignupVerify() {
           <Button size="ona" variant="ona" onClick={next}>
             Continue
           </Button>
-        ) : (
-          <Button size="ona" variant="onaOutline" onClick={next}>
-            Skip for now
-          </Button>
-        )
+        ) : null
       }
     >
       <OnaTitle
@@ -250,21 +247,29 @@ export function SignupVerify() {
             </button>
           </div>
         ) : phase === "unavailable" ? (
-          <p
-            role="status"
-            className="rounded-ona-ctl bg-ona-field px-3 py-2.5 text-[13px] leading-snug text-ona-muted"
-          >
-            You can create your account now and verify your number later from
-            your profile.
-          </p>
+          <div className="flex flex-col gap-3">
+            <p
+              role="status"
+              className="rounded-ona-ctl bg-ona-field px-3 py-2.5 text-[13px] leading-snug text-ona-muted"
+            >
+              We can&apos;t text a code right now. Please try again in a little
+              while.
+            </p>
+            <Button
+              size="ona"
+              variant="ona"
+              onClick={() => void requestCode(true)}
+            >
+              Try again
+            </Button>
+          </div>
         ) : phase === "failed" ? (
           <div className="flex flex-col gap-3">
             <p
               role="status"
               className="rounded-ona-ctl bg-ona-field px-3 py-2.5 text-[13px] leading-snug text-ona-muted"
             >
-              We couldn&apos;t send a code right now. Try again, or skip and
-              verify your number later from your profile.
+              We couldn&apos;t send a code right now. Please try again.
             </p>
             <Button
               size="ona"
@@ -296,7 +301,7 @@ export function SignupVerify() {
               <span className="text-[12px] text-ona-muted">
                 {phase === "sending"
                   ? "Sending your code…"
-                  : "You can also verify later from your profile."}
+                  : "Didn\u2019t get it? You can resend the code."}
               </span>
               <button
                 type="button"

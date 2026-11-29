@@ -4,7 +4,7 @@ import { FakeQuery, FakeSupabase, type AuthResult, type Row } from "@/test-utils
 const mocks = vi.hoisted(() => ({
   service: vi.fn(), getUser: vi.fn(), anonSignIn: vi.fn(), serviceSignIn: vi.fn(),
   createUser: vi.fn(), identitySync: vi.fn(), mergeDetect: vi.fn(), sendMail: vi.fn(),
-  verifyNin: vi.fn(), verifyBvn: vi.fn(),
+  verifyNin: vi.fn(), verifyBvn: vi.fn(), updateUser: vi.fn(),
 }));
 vi.mock("@/lib/server/prembly", async (original) => ({
   ...(await original<typeof import("@/lib/server/prembly")>()),
@@ -52,6 +52,7 @@ class ServiceFake extends FakeSupabase {
     const auth = {
       admin: {
         createUser: (input: Record<string, unknown>) => mocks.createUser(input),
+        updateUserById: (id: string, patch: Record<string, unknown>) => mocks.updateUser(id, patch),
         getUserById: async (id: string) => ({ data: { user: users.find((u) => u.id === id) ?? null }, error: null }),
       },
       signInWithPassword: async (input: Record<string, unknown>) => {
@@ -86,14 +87,16 @@ function proBody(extra: Record<string, unknown> = {}) {
     email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "professional",
     gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba", businessName: "Ada Autos",
     primaryService: "mechanic", services: ["mechanic"], bio: "Engine work", yearsExperience: "5",
-    guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" }, ...extra,
+    guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" },
+    phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
   };
 }
 function motoristBody(extra: Record<string, unknown> = {}) {
   return {
     email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "motorist",
     gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba",
-    vehicleMake: "Toyota", vehicleModel: "Corolla", ...extra,
+    vehicleMake: "Toyota", vehicleModel: "Corolla",
+    phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
   };
 }
 function post(body: Record<string, unknown>) {
@@ -110,6 +113,8 @@ const accountWrites = (sb: ServiceFake) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Phone verification is compulsory, so every signup body carries a signed proof.
+  process.env.OTP_PROOF_SECRET ||= "signup-route-test-secret";
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
   mocks.anonSignIn.mockResolvedValue(signedIn());
   mocks.serviceSignIn.mockResolvedValue(signedIn());
@@ -122,7 +127,7 @@ beforeEach(() => {
 describe("POST /api/auth/signup service-client session isolation", () => {
   it("lets a signed-in motorist attach the Service Pro role and keeps the motorist side", async () => {
     const sb = setup(existingMotorist());
-    const res = await post(proBody({ access_token: "valid-access-token" }));
+    const res = await post(proBody({ access_token: "valid-access-token", phoneProof: undefined }));
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -405,12 +410,21 @@ describe("POST /api/auth/signup phone proof (verified at the signup step)", () =
     expect(sb.rows.motorist_profiles[0]).toMatchObject({ phone_verified: true });
   });
 
-  it("creates the account unverified when no proof is sent (skipped step)", async () => {
+  it("refuses to create the account when no proof is sent (phone code is compulsory)", async () => {
     const sb = setup({});
-    const res = await post(motoristBody());
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(sb.rows.profiles[0].phone_verified).toBeUndefined();
+    const res = await post(motoristBody({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
+    expect(accountWrites(sb)).toEqual([]);
+  });
+
+  it("refuses a Service Pro signup with no proof too", async () => {
+    setup({});
+    const res = await post(proBody({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -418,12 +432,13 @@ describe("POST /api/auth/signup phone proof (verified at the signup step)", () =
     ["an expired proof", () => issuePhoneProof(PHONE, Date.now() - PHONE_PROOF_TTL_MS - 1000).proof],
     ["a tampered proof", () => issuePhoneProof(PHONE).proof.slice(0, -3) + "AAA"],
     ["garbage", () => "not-a-proof"],
-  ])("still creates the account, unverified, for %s", async (_name, make) => {
+  ])("refuses to create the account for %s", async (_name, make) => {
     const sb = setup({});
     const res = await post(motoristBody({ phoneProof: make() }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(sb.rows.profiles[0].phone_verified).toBeUndefined();
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
+    expect(accountWrites(sb)).toEqual([]);
   });
 
   it("uses the number the account is created with, not one the client claims", async () => {
@@ -434,6 +449,118 @@ describe("POST /api/auth/signup phone proof (verified at the signup step)", () =
     expect(res.status).toBe(200);
     expect((await res.json()).data.extras.phoneVerified).toBe(true);
     expect(sb.rows.profiles[0].phone).toBe(PHONE);
+  });
+});
+
+describe("POST /api/auth/signup without an email (phone-only customer)", () => {
+  const PLACEHOLDER = "p2348012345678@noemail.ona.app";
+
+  it("creates the account on a hidden address and never stores or mails it", async () => {
+    const sb = setup({});
+    mocks.createUser.mockResolvedValue({ data: { user: { id: "user-1", email: PLACEHOLDER } }, error: null });
+    const res = await post(motoristBody({ email: undefined }));
+    const body = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({ email: PLACEHOLDER, email_confirm: true }));
+    expect(sb.rows.profiles[0].email).toBeNull();
+    expect(body.data.profile.email).toBeNull();
+    expect(body.data.emailSent).toBeNull();
+    expect(mocks.sendMail).not.toHaveBeenCalled();
+    // The browser session is opened with the hidden address, the user never types it.
+    expect(JSON.stringify(sb.rows.signup_events)).not.toContain("noemail.ona.app");
+  });
+
+  it("treats a blank email the same as a missing one", async () => {
+    setup({});
+    const res = await post(motoristBody({ email: "" }));
+    expect(res.status).toBe(200);
+    expect(mocks.createUser).toHaveBeenCalledWith(expect.objectContaining({ email: PLACEHOLDER }));
+  });
+
+  it("still stores and mails a real email when the customer gives one", async () => {
+    const sb = setup({});
+    const res = await post(motoristBody());
+    expect(res.status).toBe(200);
+    expect(sb.rows.profiles[0].email).toBe(EMAIL);
+    expect(mocks.sendMail).toHaveBeenCalled();
+  });
+
+  it("rejects a malformed email instead of silently dropping it", async () => {
+    setup({});
+    const res = await post(motoristBody({ email: "not-an-email" }));
+    expect(res.status).toBe(400);
+    expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+
+  it("keeps email compulsory for a Service Pro", async () => {
+    setup({});
+    for (const email of [undefined, ""]) {
+      const res = await post(proBody({ email }));
+      expect(res.status).toBe(400);
+      expect((await res.json()).error.message).toMatch(/email is required for service pro/i);
+    }
+    expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/auth/signup: phone-only customer adding a Service Pro role", () => {
+  const PLACEHOLDER = "p2348012345678@noemail.ona.app";
+  const PRO_EMAIL = "ada.pro@ona.test";
+  const phoneOnly = () => ({
+    profiles: [{ id: "user-1", email: null, phone: PHONE, role: "motorist", full_name: "Ada User", avatar_url: null, is_active: true }],
+    motorist_profiles: [{ user_id: "user-1", vehicle_make: "Toyota" }],
+  });
+  const asPlaceholderUser = () => {
+    const u = { id: "user-1", email: PLACEHOLDER };
+    mocks.getUser.mockResolvedValue({ data: { user: u }, error: null });
+    mocks.anonSignIn.mockResolvedValue({
+      data: { user: { id: "user-1", email: PLACEHOLDER }, session: { access_token: "access-user-1", refresh_token: "r", expires_at: 1 } },
+      error: null,
+    });
+    mocks.updateUser.mockResolvedValue({ data: { user: { id: "user-1", email: PRO_EMAIL } }, error: null });
+    return [u];
+  };
+
+  it("replaces the hidden address with the real email once the password is verified", async () => {
+    const users = asPlaceholderUser();
+    const sb = setup(phoneOnly(), users);
+    const res = await post(proBody({ access_token: "valid-access-token", email: PRO_EMAIL, phoneProof: undefined }));
+
+    expect(res.status).toBe(200);
+    expect(mocks.anonSignIn).toHaveBeenCalledWith({ email: PLACEHOLDER, password: PASSWORD });
+    expect(mocks.updateUser).toHaveBeenCalledWith("user-1", { email: PRO_EMAIL, email_confirm: true });
+    expect(sb.rows.profiles[0].email).toBe(PRO_EMAIL);
+    expect(mocks.createUser).not.toHaveBeenCalled();
+  });
+
+  it("does not touch the account when the password is wrong", async () => {
+    const users = asPlaceholderUser();
+    mocks.anonSignIn.mockResolvedValue({ data: { user: null, session: null }, error: { message: "Invalid login credentials" } });
+    setup(phoneOnly(), users);
+    const res = await post(proBody({ access_token: "valid-access-token", email: PRO_EMAIL, phoneProof: undefined }));
+
+    expect(res.status).toBe(401);
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses an email that another account already uses", async () => {
+    const users = asPlaceholderUser();
+    setup({ ...phoneOnly(), profiles: [...phoneOnly().profiles, { id: "other", email: PRO_EMAIL, phone: "+2348099999999", role: "motorist" }] }, users);
+    const res = await post(proBody({ access_token: "valid-access-token", email: PRO_EMAIL, phoneProof: undefined }));
+
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("email_exists");
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("requires the real email: a Service Pro with none is rejected before anything changes", async () => {
+    const users = asPlaceholderUser();
+    setup(phoneOnly(), users);
+    const res = await post(proBody({ access_token: "valid-access-token", email: undefined, phoneProof: undefined }));
+
+    expect(res.status).toBe(400);
+    expect(mocks.updateUser).not.toHaveBeenCalled();
   });
 });
 

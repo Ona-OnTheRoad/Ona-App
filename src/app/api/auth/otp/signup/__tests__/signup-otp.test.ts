@@ -202,39 +202,27 @@ describe("POST /api/auth/otp/signup/send", () => {
     expect((await call(send, { phone: PHONE })).status).toBe(503);
   });
 
-  it("in development (no SMS provider) issues the demo code so the flow can be built", async () => {
+  it("in development with no SMS provider it is unavailable: there is no demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.delivery).toBe("demo");
+    expect(res.status).toBe(503);
+    expect((await res.json()).error.code).toBe("sms_unavailable");
     expect(sms.send).not.toHaveBeenCalled();
-    expect(otpRows()).toHaveLength(1);
+    expect(otpRows()).toHaveLength(0);
   });
 
-  it("in development with OTP_DEMO_MODE=false a failed SMS falls back to the demo code, which then verifies", async () => {
+  it("in development a failed SMS is an error, never a demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    process.env.OTP_DEMO_MODE = "false";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "false";
     goLive();
     sms.send.mockResolvedValue({ ok: false, error: "SMS HTTP 401" });
 
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.delivery).toBe("demo");
-    const open = otpRows().filter((r) => !r.consumed_at);
-    expect(open).toHaveLength(1);
-    expect(open[0].code_hash).toBe(hashSignupCode(PHONE, "336699"));
-    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("demo_fallback");
-
-    const ok = await call(verify, { phone: PHONE, code: "336699" });
-    expect(ok.status).toBe(200);
-    expect(verifyPhoneProof((await ok.json()).data.proof, PHONE)).toBe(true);
+    expect(res.status).toBe(502);
+    expect(otpRows().every((r) => r.consumed_at)).toBe(true);
   });
 
-  it("in development with OTP_DEMO_MODE=false the demo code does not verify a real SMS that went out", async () => {
+  it("in development the demo code does not verify a real SMS that went out", async () => {
     vi.stubEnv("NODE_ENV", "development");
-    process.env.OTP_DEMO_MODE = "false";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "false";
     goLive();
 
     expect((await call(send, { phone: PHONE })).status).toBe(200);
@@ -347,11 +335,11 @@ describe("POST /api/auth/otp/signup/verify", () => {
     expect((await call(verify, { phone: PHONE, code: "336699" })).status).toBe(401);
   });
 
-  it("accepts the demo code in development only", async () => {
+  it("rejects the demo code in development too", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const res = await call(verify, { phone: PHONE, code: "336699" });
-    expect(res.status).toBe(200);
-    expect(verifyPhoneProof((await res.json()).data.proof, PHONE)).toBe(true);
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("otp_missing");
   });
 
   it("fails closed (503) if a proof cannot be signed", async () => {

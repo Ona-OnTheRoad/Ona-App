@@ -9,11 +9,7 @@ import {
   planOtpDelivery,
 } from "@/lib/server/auth/otp-delivery";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
-import {
-  DEMO_OTP_CODE,
-  emailOtpKey,
-  isDemoFallbackAllowed,
-} from "@/lib/auth/demo-otp";
+import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { runIdempotent } from "@/lib/server/idempotency";
@@ -59,8 +55,7 @@ function hashCode(dest: string, code: string): string {
 /**
  * Send login/signup OTP to phone or email.
  * A real provider (SMS / email) delivers a random code. With no provider the
- * demo code is stored only while demo mode is allowed; otherwise the request
- * fails, so the user is never told a code was sent when none could arrive.
+ * request fails (there is no demo code), so the user is never told a code was sent when none could arrive.
  *
  * The code-issue + delivery step is ledger-idempotent (runIdempotent):
  * the result is recorded so a retry with the same opKey returns the same
@@ -229,40 +224,24 @@ export async function POST(req: Request) {
 
         // Deliver before storing: a failed send must not rotate the code the
         // user already holds, nor leave a stored code nobody received.
-        let code = DEMO_OTP_CODE;
-        let delivery: "sms" | "email" | "demo" | "email_demo" =
-          channel === "email" ? "email_demo" : "demo";
-        // Never expose "SMS not configured" / demo codes in the client message
-        let deliveryNote = "Code sent. Enter it below.";
-
-        if (plan.kind === "real") {
-          const realCode = String(randomInt(100000, 999999));
-          const sent = await deliverOtp({
-            channel,
-            to: sendTo,
-            code: realCode,
-            origin: channel === "phone" ? appOrigin(req) : null,
-          });
-          if (sent.ok) {
-            code = realCode;
-            delivery = channel === "phone" ? "sms" : "email";
-            deliveryNote =
-              channel === "phone"
-                ? "Code sent by SMS. Enter it below."
-                : "Code sent by email. Enter it below.";
-          } else {
-            // Logged on both paths: with the fallback, the demo code stored
-            // below would otherwise hide why the real code never arrived.
-            const demo = isDemoFallbackAllowed();
-            console.error(
-              `[otp/send] ${channel} delivery failed${demo ? " (demo code stored instead)" : ""}: ${redactDeliveryError(sent.error, sendTo)}`,
-            );
-            if (!demo) {
-              return { ok: false as const, error: OTP_DELIVERY_FAILED_MESSAGE };
-            }
-          }
-          // Fallback allowed (dev, or demo flag on): store the demo code instead.
+        const code = String(randomInt(100000, 999999));
+        const delivery: "sms" | "email" = channel === "phone" ? "sms" : "email";
+        const sent = await deliverOtp({
+          channel,
+          to: sendTo,
+          code,
+          origin: channel === "phone" ? appOrigin(req) : null,
+        });
+        if (!sent.ok) {
+          console.error(
+            `[otp/send] ${channel} delivery failed: ${redactDeliveryError(sent.error, sendTo)}`,
+          );
+          return { ok: false as const, error: OTP_DELIVERY_FAILED_MESSAGE };
         }
+        const deliveryNote =
+          channel === "phone"
+            ? "Code sent by SMS. Enter it below."
+            : "Code sent by email. Enter it below.";
 
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 

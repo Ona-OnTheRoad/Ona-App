@@ -18,7 +18,6 @@ import {
 } from "@/lib/server/otp/change-contact-otp";
 import { verifyIdentityProof } from "@/lib/server/otp/identity-proof";
 import { findPhoneOwners, phoneTail } from "@/lib/server/otp/phone-owners";
-import { DEMO_OTP_CODE, isDemoFallbackAllowed } from "@/lib/auth/demo-otp";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { formatWait } from "@/lib/format-wait";
@@ -102,11 +101,9 @@ export async function POST(req: Request) {
     return apiFail("Please verify your identity again.", 403, "identity_required");
   }
 
+  // No demo code: a contact change must be authorised by a code that was really sent.
   const real = planOtpDelivery(channel).kind === "real";
-  // The shared demo code can authorise a contact change only in local development,
-  // where it also stands in when the send fails (whatever OTP_DEMO_MODE says).
-  const demoAllowed = isDemoFallbackAllowed({ devOnly: true });
-  if ((!real && !demoAllowed) || !isChangeContactConfigured()) {
+  if (!real || !isChangeContactConfigured()) {
     console.error("otp.change_contact.unavailable: provider or signing secret not configured");
     return apiFail(
       "Verification is not available right now. Please try again later.",
@@ -202,34 +199,24 @@ export async function POST(req: Request) {
       }
     }
 
-    let code = real ? String(randomInt(100000, 999999)) : DEMO_OTP_CODE;
-    let fellBack = false;
+    const code = String(randomInt(100000, 999999));
 
     // Deliver BEFORE storing: a failed send must not rotate the code the user
     // already holds, nor leave a stored code nobody received.
-    if (real) {
-      const sent = await deliverOtp({
-        channel,
-        to: target,
-        code,
-        origin: channel === "phone" ? appOrigin(req) : null,
-        purpose: "verify",
-      });
-      if (!sent.ok) {
-        console.error(
-          `[change-contact] ${channel} delivery failed${demoAllowed ? " (demo code stored instead)" : ""}: ${sent.error}`,
-        );
-        if (!demoAllowed) {
-          return apiFail(
-            "We couldn't send the code right now. Please try again shortly.",
-            502,
-            "delivery_failed",
-          );
-        }
-        // Development fallback: store the demo code in place of the one that never arrived.
-        code = DEMO_OTP_CODE;
-        fellBack = true;
-      }
+    const sent = await deliverOtp({
+      channel,
+      to: target,
+      code,
+      origin: channel === "phone" ? appOrigin(req) : null,
+      purpose: "verify",
+    });
+    if (!sent.ok) {
+      console.error(`[change-contact] ${channel} delivery failed: ${sent.error}`);
+      return apiFail(
+        "We couldn't send the code right now. Please try again shortly.",
+        502,
+        "delivery_failed",
+      );
     }
 
     await supabase
@@ -250,7 +237,7 @@ export async function POST(req: Request) {
       target: mask(channel, target),
       expiresInSec: CHANGE_CONTACT_TTL_SEC,
       resendInSec: CHANGE_CONTACT_RESEND_SEC,
-      delivery: real && !fellBack ? channel : "demo",
+      delivery: channel,
     });
   } catch (error) {
     const limited = rateLimitUnavailableResponse(error, req);
