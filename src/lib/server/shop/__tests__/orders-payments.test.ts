@@ -519,7 +519,14 @@ describe("cancelUnpaidOrder (H3)", () => {
 });
 
 describe("createShopPaymentAndInit", () => {
-  const args = { orderId: O, userId: U, email: "a@b.co", idempotencyKey: `shop-checkout-${O}` };
+  const ORIGIN = "https://ona.example";
+  const args = {
+    orderId: O,
+    userId: U,
+    email: "a@b.co",
+    idempotencyKey: `shop-checkout-${O}`,
+    appOrigin: ORIGIN,
+  };
   beforeEach(() => {
     providers.initCharge.mockResolvedValue({
       provider: "flutterwave",
@@ -535,13 +542,46 @@ describe("createShopPaymentAndInit", () => {
     expect(db.tables.shop_payments[0]).toMatchObject({ status: "pending", idempotency_key: args.idempotencyKey });
   });
 
+  it("sends the gateway a return URL on the caller's origin and records it", async () => {
+    await createShopPaymentAndInit({ ...args, appOrigin: `${ORIGIN}/` });
+    const call = providers.initCharge.mock.calls[0][0] as { callbackUrl: string };
+    expect(call.callbackUrl.startsWith(`${ORIGIN}/shop/checkout/callback?ref=`)).toBe(true);
+    expect(call.callbackUrl).not.toContain("localhost");
+    expect(db.tables.shop_payments[0].raw_init).toMatchObject({ callbackOrigin: ORIGIN });
+  });
+
   it("reuses a still-usable pending payment (double-click safe)", async () => {
     db.tables.shop_payments = [
-      payment({ idempotency_key: args.idempotencyKey, raw_init: { authorizationUrl: "https://pay.example/old" } }),
+      payment({
+        idempotency_key: args.idempotencyKey,
+        raw_init: { authorizationUrl: "https://pay.example/old", callbackOrigin: ORIGIN },
+      }),
     ];
     const r = await createShopPaymentAndInit(args);
     expect(r.reference).toBe("shop_ref_1");
     expect(providers.initCharge).not.toHaveBeenCalled();
+  });
+
+  it("does NOT reuse a pending link created for another origin (e.g. localhost)", async () => {
+    db.tables.shop_payments = [
+      payment({
+        idempotency_key: args.idempotencyKey,
+        raw_init: { authorizationUrl: "https://pay.example/old", callbackOrigin: "http://localhost:3000" },
+      }),
+    ];
+    const r = await createShopPaymentAndInit(args);
+    expect(providers.initCharge).toHaveBeenCalled();
+    expect(r.reference).toBe("shop_new_ref");
+    expect(db.tables.shop_payments[0].status).toBe("cancelled");
+  });
+
+  it("does NOT reuse a legacy pending link that never recorded its origin", async () => {
+    db.tables.shop_payments = [
+      payment({ idempotency_key: args.idempotencyKey, raw_init: { authorizationUrl: "https://pay.example/old" } }),
+    ];
+    const r = await createShopPaymentAndInit(args);
+    expect(providers.initCharge).toHaveBeenCalled();
+    expect(r.reference).toBe("shop_new_ref");
   });
 
   it("retry after a FAILED payment creates a fresh one (no idempotency-key clash)", async () => {
