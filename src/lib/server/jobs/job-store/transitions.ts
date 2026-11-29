@@ -363,6 +363,28 @@ export async function applyEvent(
   if (next === "released") {
     updated.releasedAt = ts;
     await fireMeritRecalc(job.repairProId);
+    // Dispute split: give the customer their share back first (once). A failure
+    // is flagged for ops and must never block paying the pro their share.
+    try {
+      const { settleSplitRefund } = await import("./dispute-split");
+      const split = await settleSplitRefund(job.id);
+      if (split.status !== "none") {
+        const { insertNotification } = await import("@/lib/server/notifications");
+        await insertNotification({
+          userId: job.motoristId,
+          category: "payments",
+          title: "Part of your payment is being refunded",
+          body:
+            split.status === "submitted"
+              ? "Following the dispute decision, your share has been refunded to your original payment method."
+              : "Following the dispute decision, part of your payment is due back to you. Our team is processing it.",
+          href: `/jobs/${job.id}`,
+          groupKey: `dispute-split-refund-${job.id}`,
+        });
+      }
+    } catch (e) {
+      console.error("dispute split refund failed", job.id, e);
+    }
     const { releaseJobEscrow } = await import("./payments");
     const payout = await releaseJobEscrow(updated);
     if (payout.ok) {
