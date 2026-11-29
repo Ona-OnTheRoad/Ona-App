@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, CheckCircle2, XCircle, ExternalLink } from "lucide-
 import { cn } from "@/lib/utils";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useAdminGate } from "@/components/admin/use-admin-gate";
+import { askLookupOverride } from "./lookup-override";
 
 interface ProQueueRow {
   user_id: string;
@@ -91,15 +92,23 @@ export function ProReviewTab({
     setActingId(userId);
     try {
       const reason = action === "reject" ? "Submitted documents do not meet vetting criteria" : undefined;
-      const res = await api<{ ok: boolean; message?: string }>("/api/admin/pro-review", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: action === "approve" ? "pro_t2_approve" : "pro_t2_reject",
-          userId,
-          reason,
-        }),
-      });
+      const send = (extra: Record<string, unknown> = {}) =>
+        api<{ ok: boolean; message?: string }>("/api/admin/pro-review", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: action === "approve" ? "pro_t2_approve" : "pro_t2_reject",
+            userId,
+            reason,
+            ...extra,
+          }),
+        });
+      let res = await send();
+      if (!res.ok && res.code === "nin_lookup_rejected") {
+        const override = askLookupOverride(res.message);
+        if (!override) return;
+        res = await send(override);
+      }
       if (res.ok) {
         toastSuccess(`Service pro ${action === "approve" ? "approved" : "rejected"} successfully.`);
         await load();

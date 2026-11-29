@@ -30,4 +30,21 @@ describe("submitLivenessSelfie", () => {
     expect(r).toMatchObject({ ok: false, countsAsFail: true });
     expect(r).not.toHaveProperty("retryAfterSec");
   });
+
+  it("flags NIN problems so the UI offers Tier 2, never counting a face attempt", async () => {
+    for (const code of ["nin_required", "nin_unconfirmed", "nin_not_found"]) {
+      authFetch.mockResolvedValue(json(422, { ok: false, error: { code, message: "Check your NIN." } }));
+      expect(await submitLivenessSelfie(body)).toMatchObject({
+        ok: false,
+        countsAsFail: false,
+        ninIssue: true,
+        message: "Check your NIN.",
+      });
+    }
+  });
+
+  it("does not flag a face rejection as a NIN problem", async () => {
+    authFetch.mockResolvedValue(json(422, { ok: false, error: { code: "liveness_failed", message: "x" } }));
+    expect(await submitLivenessSelfie(body)).toMatchObject({ countsAsFail: true, ninIssue: false });
+  });
 });

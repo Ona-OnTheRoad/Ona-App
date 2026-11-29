@@ -8,6 +8,7 @@ import { apiFail, apiOk } from "@/lib/server/api-json";
 import { buildDualRoleMeta } from "@/lib/dual-role";
 import { bvnOnFile } from "@/lib/server/identity/bvn-on-file";
 import { idLookupSummary } from "@/lib/server/identity/id-lookup";
+import { checkNinLookupForApproval } from "@/lib/server/identity/nin-lookup-state";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 
@@ -446,6 +447,8 @@ const patchSchema = z.object({
     .union([z.literal(2), z.literal(3), z.literal(4)])
     .optional(),
   reason: z.string().max(500).optional(),
+  /** Care approves T2 although Prembly rejected the NIN lookup (needs reason). */
+  overrideLookup: z.boolean().optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -456,7 +459,7 @@ export async function PATCH(req: Request) {
     const { session } = await requireAdmin();
     const parsed = patchSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return apiFail("Invalid body", 400);
-    const { userId, action, visibilityTier, reason } = parsed.data;
+    const { userId, action, visibilityTier, reason, overrideLookup } = parsed.data;
     const supabase = createServiceSupabase();
     const now = new Date().toISOString();
 
@@ -524,6 +527,11 @@ export async function PATCH(req: Request) {
           400,
         );
       }
+      const lookupCheck = await checkNinLookupForApproval(supabase, userId, {
+        overrideLookup,
+        reason,
+      });
+      if (!lookupCheck.ok) return lookupCheck.response;
       const alreadyLive = Boolean(
         before?.face_liveness_verified || before?.liveness_passed_at,
       );
@@ -603,6 +611,12 @@ export async function PATCH(req: Request) {
         visibility_tier: vis,
         auto: true,
         dual_t2_mirrored: true,
+        ...(lookupCheck.override
+          ? {
+              nin_lookup_override: true,
+              nin_lookup_override_reason: lookupCheck.override.reason,
+            }
+          : {}),
       });
       return apiOk({
         message:

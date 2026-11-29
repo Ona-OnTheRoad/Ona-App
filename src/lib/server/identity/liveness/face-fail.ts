@@ -7,6 +7,7 @@ export type FaceFailReason =
   | "capture_quality"
   | "low_confidence"
   | "provider_reject"
+  | "nin_not_found"
   | "nin_required"
   | "not_configured"
   | "network";
@@ -133,6 +134,18 @@ export function classifyFaceFailure(input: {
     return "match_failed";
   }
 
+  // The provider answered (2xx) but has no record for the NIN: nothing about
+  // the photo was judged. Kept narrow so an HTTP 404 "Not Found" from a wrong
+  // endpoint stays provider_reject.
+  if (
+    !face &&
+    httpStatus >= 200 &&
+    httpStatus < 300 &&
+    /\b((record|nin|data) not found|no record)\b/.test(text)
+  ) {
+    return "nin_not_found";
+  }
+
   if (
     isSuccessBody(json) &&
     confidence != null &&
@@ -158,6 +171,8 @@ export function userMessageForFaceFail(reason: FaceFailReason): string {
     case "not_configured":
     case "network":
       return "Face verification is not available right now. Please try again later.";
+    case "nin_not_found":
+      return "We could not find a record for the NIN on your profile. Check the number in Tier 2 and re-submit it, then try again.";
     case "provider_reject":
       // The provider refused before judging the photo: lighting advice would mislead.
       return "We could not complete the face check. Check that the NIN on your profile is correct, then try again. If this keeps happening, contact support.";

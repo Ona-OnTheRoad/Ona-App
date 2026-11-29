@@ -37,8 +37,14 @@ const providerOk = {
   reference: "face-ref-1", confidence: 97,
 };
 
-function setup(pro: Row | null = { user_id: "user-1", nin_encrypted: NIN, face_liveness_verified: false }) {
-  const sb = new FakeSupabase({ repair_pro_profiles: pro ? [pro] : [] });
+function setup(
+  pro: Row | null = { user_id: "user-1", nin_encrypted: NIN, face_liveness_verified: false },
+  customer: Row | null = null,
+) {
+  const sb = new FakeSupabase({
+    repair_pro_profiles: pro ? [pro] : [],
+    motorist_profiles: customer ? [customer] : [],
+  });
   mocks.service.mockReturnValue(sb);
   return sb;
 }
@@ -243,6 +249,7 @@ describe("POST /api/liveness/verify: provider gate", () => {
     expect(res.status).toBe(422);
     expect((await res.json()).error.code).toBe("nin_required");
     expect(mocks.face).not.toHaveBeenCalled();
+    expect(mocks.rateLimit).not.toHaveBeenCalled();
   });
 
   it("does not need a NIN in liveness mode", async () => {
@@ -257,6 +264,91 @@ describe("POST /api/liveness/verify: provider gate", () => {
     setup(null);
     expect((await post({ selfie: SELFIE })).status).toBe(404);
     expect(mocks.face).not.toHaveBeenCalled();
+  });
+});
+
+const lookupMeta = (status: string, checkedAt: string) => ({
+  idLookup: { nin: { kind: "nin", status, checkedAt, provider: "prembly", mode: "live" } },
+});
+const proWith = (gov_id_meta: unknown) => ({
+  user_id: "user-1", nin_encrypted: NIN, face_liveness_verified: false, gov_id_meta,
+});
+
+describe("POST /api/liveness/verify: NIN must be confirmed", () => {
+  it("refuses a rejected NIN lookup before the attempt budget and Prembly", async () => {
+    const sb = setup(proWith(lookupMeta("rejected", "2026-11-29T10:00:00.000Z")));
+    const res = await post({ selfie: SELFIE });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error.code).toBe("nin_unconfirmed");
+    expect(body.error.message).toMatch(/NIN/);
+    expect(body.error.message).not.toMatch(/light|camera/i);
+    expect(JSON.stringify(body)).not.toContain(NIN);
+    expect(mocks.rateLimit).not.toHaveBeenCalled();
+    expect(mocks.face).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(flags(sb).v).toBe(false);
+  });
+
+  it("goes on to the face check for missing, unavailable, format_only or verified lookups", async () => {
+    for (const meta of [
+      {},
+      lookupMeta("unavailable", "2026-11-29T10:00:00.000Z"),
+      lookupMeta("format_only", "2026-11-29T10:00:00.000Z"),
+      lookupMeta("verified", "2026-11-29T10:00:00.000Z"),
+    ]) {
+      mocks.face.mockReset();
+      mocks.face.mockResolvedValue(providerOk);
+      setup(proWith(meta));
+      expect((await post({ selfie: SELFIE })).status).toBe(200);
+      expect(mocks.face).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("lets a newer verified customer-side lookup win over an older rejected Pro one", async () => {
+    setup(
+      proWith(lookupMeta("rejected", "2026-11-26T10:00:00.000Z")),
+      { user_id: "user-1", gov_id_meta: lookupMeta("verified", "2026-11-29T10:00:00.000Z") },
+    );
+    mocks.face.mockResolvedValue(providerOk);
+    expect((await post({ selfie: SELFIE })).status).toBe(200);
+  });
+
+  it("blocks when the newer lookup (customer side) is rejected", async () => {
+    setup(
+      proWith(lookupMeta("verified", "2026-11-26T10:00:00.000Z")),
+      { user_id: "user-1", gov_id_meta: lookupMeta("rejected", "2026-11-29T10:00:00.000Z") },
+    );
+    const res = await post({ selfie: SELFIE });
+    expect((await res.json()).error.code).toBe("nin_unconfirmed");
+    expect(mocks.face).not.toHaveBeenCalled();
+  });
+
+  it("ignores the lookup in image-only liveness mode", async () => {
+    process.env.PREMBLY_FACE_MODE = "liveness";
+    setup(proWith(lookupMeta("rejected", "2026-11-29T10:00:00.000Z")));
+    mocks.face.mockResolvedValue({ ...providerOk, checkMode: "liveness" });
+    expect((await post({ selfie: SELFIE })).status).toBe(200);
+  });
+
+  it("returns nin_not_found (not liveness_failed) when Prembly has no record", async () => {
+    setup();
+    mocks.face.mockResolvedValue({
+      ok: false, provider: "prembly", mode: "live", checkMode: "nin_face",
+      message: "Record not found", code: "01", reason: "nin_not_found", confidence: null,
+      httpStatus: 200, providerMessage: "Record not found",
+    });
+    const res = await post({ selfie: SELFIE });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error.code).toBe("nin_not_found");
+    expect(body.error.message).toMatch(/Tier 2/);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "pro.liveness.failed",
+        newValue: expect.objectContaining({ reason: "nin_not_found" }),
+      }),
+    );
   });
 });
 

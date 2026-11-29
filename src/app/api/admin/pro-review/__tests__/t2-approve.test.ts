@@ -10,7 +10,7 @@ vi.mock("@/lib/server/admin-auth", () => ({
 vi.mock("@/lib/supabase/env", () => ({ isSupabaseAdminConfigured: vi.fn(() => true) }));
 vi.mock("@/lib/supabase/server", () => ({ createServiceSupabase: vi.fn() }));
 vi.mock("@/lib/server/identity/dual-t2-mirror", () => ({ mirrorDualRoleT2Approved: vi.fn() }));
-import { requireAdmin } from "@/lib/server/admin-auth";
+import { logAdminAction, requireAdmin } from "@/lib/server/admin-auth";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { PATCH } from "@/app/api/admin/pro-review/route";
 
@@ -107,5 +107,61 @@ describe("pro_t2_approve", () => {
   it("still refuses when the government ID itself is missing", async () => {
     db({ gov_id_meta: {} });
     expect((await approve()).status).toBe(400);
+  });
+});
+
+describe("pro_t2_approve: rejected NIN lookup", () => {
+  const rejected = {
+    ...idOnly,
+    gov_id_meta: { idLookup: { nin: { status: "rejected", checkedAt: "2026-11-29T10:00:00.000Z" } } },
+  };
+  const send = (extra: Record<string, unknown>) =>
+    PATCH(new Request("https://ona.test/api/admin/pro-review", {
+      method: "PATCH",
+      body: JSON.stringify({ userId: USER, action: "pro_t2_approve", ...extra }),
+    }));
+
+  it("refuses with 409 nin_lookup_rejected and writes nothing", async () => {
+    const updates = db(rejected);
+    const res = await approve();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error.code).toBe("nin_lookup_rejected");
+    expect(updates).toHaveLength(0);
+    expect(logAdminAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an override without a reason", async () => {
+    const updates = db(rejected);
+    const res = await send({ overrideLookup: true });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("override_reason_required");
+    expect(updates).toHaveLength(0);
+  });
+
+  it("approves with an override and reason, and logs both", async () => {
+    const updates = db(rejected);
+    const res = await send({ overrideLookup: true, reason: "Prembly outage, NIMC slip checked" });
+    expect(res.status).toBe(200);
+    expect(updates[0]).toMatchObject({ gov_id_review_status: "approved" });
+    expect(logAdminAction).toHaveBeenCalledWith(
+      "admin-1",
+      "pro_t2_approve",
+      USER,
+      expect.objectContaining({
+        nin_lookup_override: true,
+        nin_lookup_override_reason: "Prembly outage, NIMC slip checked",
+      }),
+    );
+  });
+
+  it("does not log an override when the lookup was not rejected", async () => {
+    db({ ...idOnly });
+    await approve();
+    expect(logAdminAction).toHaveBeenCalledWith(
+      "admin-1",
+      "pro_t2_approve",
+      USER,
+      expect.not.objectContaining({ nin_lookup_override: true }),
+    );
   });
 });

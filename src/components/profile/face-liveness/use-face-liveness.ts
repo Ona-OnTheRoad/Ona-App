@@ -69,6 +69,8 @@ export function useFaceLiveness({
   const [err, setErr] = useState<string | null>(null);
   const [phase, setPhase] = useState<LivenessPhase>("boot");
   const [fails, setFails] = useState(0);
+  /** The last server reply was a NIN problem: offer Tier 2, not a retry. */
+  const [ninIssue, setNinIssue] = useState(false);
   // Live lock countdown; when it ends, offer "Try again".
   const { lockMs, setLockMs, lockLabel: lockMinutes } = useLockCountdown(
     phase,
@@ -208,6 +210,13 @@ export function useFaceLiveness({
           setPhase("locked");
           return;
         }
+        if (r.ninIssue) {
+          stopCamera();
+          setNinIssue(true);
+          setPhase("fail");
+          setErr(r.message);
+          return;
+        }
         if (r.countsAsFail) return failSession(r.message);
         setPhase("fail");
         setErr(r.message);
@@ -250,8 +259,9 @@ export function useFaceLiveness({
     };
   }, [ready, modelReady, phase, failSession, succeed]);
 
-  const onRetry = () =>
-    retryLivenessSession({
+  const onRetry = () => {
+    setNinIssue(false);
+    return retryLivenessSession({
       phase,
       userKey,
       videoRef,
@@ -266,6 +276,7 @@ export function useFaceLiveness({
       setReady,
       setModelReady,
     });
+  };
 
   /** Stop the camera, then notify the parent (shared by Close / Cancel). */
   const cancelAndClose = () => {
@@ -288,6 +299,7 @@ export function useFaceLiveness({
     lockMinutes,
     onRetry,
     cancelAndClose,
+    ninIssue,
     // retained for parity with the original state set
     challenges,
     fails,

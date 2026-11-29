@@ -28,6 +28,10 @@ import {
   parseSelfie,
 } from "@/lib/server/identity/liveness/evidence";
 import { guardLivenessAttempt } from "@/lib/server/identity/liveness/guard";
+import {
+  loadNinLookup,
+  NIN_UNCONFIRMED_MESSAGE,
+} from "@/lib/server/identity/nin-lookup-state";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -60,14 +64,13 @@ export async function POST(req: Request) {
     );
   }
 
-  const limited = await guardLivenessAttempt(req, userId);
-  if (limited) return limited;
-
   if (!isSupabaseAdminConfigured()) {
     return apiFail("Verification is not available right now.", 503, "no_db");
   }
   const supabase = createServiceSupabase();
 
+  // NIN problems are answered before the attempt budget: they are not face
+  // attempts and no retry can pass until the NIN is fixed.
   const { data: pro } = await supabase
     .from("repair_pro_profiles")
     .select("user_id, nin_encrypted")
@@ -76,13 +79,22 @@ export async function POST(req: Request) {
   if (!pro) return apiFail("No Service Pro profile for this account.", 404, "not_pro");
 
   const nin = faceCheckMode() === "nin_face" ? ninOnFile(pro) : null;
-  if (faceCheckMode() === "nin_face" && !nin) {
-    return apiFail(
-      "Add your NIN (Tier 2) before face verification.",
-      422,
-      "nin_required",
-    );
+  if (faceCheckMode() === "nin_face") {
+    if (!nin) {
+      return apiFail(
+        "Add your NIN (Tier 2) before face verification.",
+        422,
+        "nin_required",
+      );
+    }
+    const lookup = await loadNinLookup(supabase, userId);
+    if (lookup.status === "rejected") {
+      return apiFail(NIN_UNCONFIRMED_MESSAGE, 422, "nin_unconfirmed");
+    }
   }
+
+  const limited = await guardLivenessAttempt(req, userId);
+  if (limited) return limited;
 
   const result = await verifyFaceWithPrembly({ imageBase64: selfie.base64, nin });
   const attempt = {
@@ -127,7 +139,7 @@ export async function POST(req: Request) {
     return apiFail(
       userMessageForFaceFail(result.reason),
       422,
-      "liveness_failed",
+      result.reason === "nin_not_found" ? "nin_not_found" : "liveness_failed",
     );
   }
 

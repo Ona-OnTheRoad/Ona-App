@@ -6,6 +6,7 @@ import {
 } from "@/lib/server/admin-auth";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { idLookupSummary } from "@/lib/server/identity/id-lookup";
+import { checkNinLookupForApproval } from "@/lib/server/identity/nin-lookup-state";
 import { buildDualRoleMeta } from "@/lib/dual-role";
 import { bvnOnFile as hasBvnOnFile } from "@/lib/server/identity/bvn-on-file";
 import { createServiceSupabase } from "@/lib/supabase/server";
@@ -571,6 +572,8 @@ const patchSchema = z.object({
   ]),
   reason: z.string().max(500).optional(),
   checklist: z.record(z.string(), z.boolean()).optional(),
+  /** Care approves T2 although Prembly rejected the NIN lookup (needs reason). */
+  overrideLookup: z.boolean().optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -582,7 +585,7 @@ export async function PATCH(req: Request) {
     const parsed = patchSchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return apiFail("Invalid body", 400);
 
-    const { userId, action, reason, checklist } = parsed.data;
+    const { userId, action, reason, checklist, overrideLookup } = parsed.data;
     const supabase = createServiceSupabase();
     const now = new Date().toISOString();
 
@@ -728,6 +731,7 @@ export async function PATCH(req: Request) {
 
     // T2 = government ID only; BVN belongs to Tier 3 and is optional here
     let bvnOnFile = false;
+    let lookupOverride: { reason: string } | null = null;
     if (approve) {
       const { data: row } = await supabase
         .from("motorist_profiles")
@@ -752,6 +756,12 @@ export async function PATCH(req: Request) {
           400,
         );
       }
+      const lookupCheck = await checkNinLookupForApproval(supabase, userId, {
+        overrideLookup,
+        reason,
+      });
+      if (!lookupCheck.ok) return lookupCheck.response;
+      lookupOverride = lookupCheck.override;
     }
 
     const { data: before } = await supabase
@@ -825,7 +835,17 @@ export async function PATCH(req: Request) {
       session.userId,
       approve ? "customer_t2_approve" : "customer_t2_reject",
       userId,
-      { reason: reason || null, level: "t2_id" },
+      {
+        // An override reason is logged sanitized (ID numbers redacted).
+        reason: lookupOverride ? lookupOverride.reason : reason || null,
+        level: "t2_id",
+        ...(lookupOverride
+          ? {
+              nin_lookup_override: true,
+              nin_lookup_override_reason: lookupOverride.reason,
+            }
+          : {}),
+      },
     );
 
     return apiOk({
