@@ -1781,3 +1781,15 @@ html {
 #ona-phone[data-edge-top] {
   padding-top: 0;
 }
+/*
+ * How much of the top of the screen is NOT already padded by the shell. Content laid out inside
+ * the shell is already pushed below the status bar / Dynamic Island; on an edge-to-edge screen it
+ * is not. Anything pinned to the top (in-app notification toasts) adds this so it is never
+ * hidden behind the island, without double-padding on normal screens.
+ */
+#ona-phone {
+  --ona-edge-inset: 0px;
+}
+#ona-phone[data-edge-top] {
+  --ona-edge-inset: env(safe-area-inset-top, 0px);
+}

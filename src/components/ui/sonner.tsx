@@ -2,7 +2,11 @@
 
 import { CircleAlert, CircleCheck, Info } from "lucide-react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
+import { belowSafeAreaTop } from "@/lib/safe-area";
 import { useApp } from "@/lib/store";
+
+/** Snackbars sit below the notch / Dynamic Island, never behind it. */
+const TOAST_OFFSET = { top: belowSafeAreaTop("16px"), right: 16, left: 16, bottom: 16 };
 
 /**
  * shadcn-style Sonner toaster: the app's one snackbar for success / error /
@@ -15,8 +19,8 @@ export function Toaster(props: ToasterProps) {
     <Sonner
       theme={theme === "light" ? "light" : "dark"}
       position="top-center"
-      offset={16}
-      mobileOffset={16}
+      offset={TOAST_OFFSET}
+      mobileOffset={TOAST_OFFSET}
       visibleToasts={3}
       icons={{
         success: (
