@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { FakeSupabase, type Row } from "@/test-utils/fake-supabase";
+import { FakeSupabase } from "@/test-utils/fake-supabase";
 
 const h = vi.hoisted(() => ({
   db: null as unknown,

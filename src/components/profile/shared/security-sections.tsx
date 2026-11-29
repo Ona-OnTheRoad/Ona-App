@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ProfileSection } from "@/components/profile/profile-shell";
 import { PhoneChangeFlow } from "@/components/profile/security/phone-change-flow";
-import { EmailChangeFlow } from "@/components/profile/security/email-change-flow";
+import { EmailRow } from "@/components/profile/security/email-row";
 import { PasswordChangeFlow } from "@/components/profile/security/password-change-flow";
 import { NameChangeForm } from "@/components/profile/security/name-change-form";
 import type { UpdateUserProfile } from "@/components/profile/shared/types";
@@ -41,13 +41,11 @@ export function ContactSecuritySection({
             isLight ? "border-black/8" : "border-white/8",
           )}
         />
-        <EmailChangeFlow
+        <EmailRow
           isLight={isLight}
-          currentEmail={userProfile.email}
-          isEmailVerified={!!userProfile.emailVerified}
-          guarantorName={userProfile.guarantor?.fullName}
+          userProfile={userProfile}
           accessToken={accessToken}
-          onEmailChanged={(e) => updateUserProfile({ email: e })}
+          updateUserProfile={updateUserProfile}
         />
         <hr
           className={cn(
