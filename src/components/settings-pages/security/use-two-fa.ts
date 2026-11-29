@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { CUSTOMER_PHONE_OTP } from "@/lib/verification-gate";
 import {
   backendProfileVerifyOtp,
   backendSendPhoneOtp,
@@ -175,8 +174,7 @@ export function useTwoFa(email: string, phone = "") {
       setSetupErr("Enter the 6-digit code from your authenticator app");
       return;
     }
-    // Accept current window code or demo OTP for reliability in demo builds
-    if (code !== expectedTotp && code !== CUSTOMER_PHONE_OTP) {
+    if (code !== expectedTotp) {
       setSetupErr("Code does not match. Try the current code from your app");
       return;
     }

@@ -493,31 +493,26 @@ describe("send-code guards", () => {
     expect(res.status).toBe(503);
   });
 
-  it("in local development the demo code works end to end", async () => {
+  it("in local development with no provider it is unavailable: there is no demo code", async () => {
     const proof = await passIdentity();
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     vi.stubEnv("NODE_ENV", "development");
     const send = await sendNew("phone", NEW_PHONE, proof);
-    expect(send.status).toBe(200);
-    expect((await send.json()).data.delivery).toBe("demo");
+    expect(send.status).toBe(503);
     const res = await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof });
-    expect(res.status).toBe(200);
-    expect(rows("profiles")[0].phone).toBe(NEW_PHONE);
+    expect(res.status).not.toBe(200);
+    expect(rows("profiles")[0].phone).not.toBe(NEW_PHONE);
   });
 
-  it("in local development with OTP_DEMO_MODE=false a failed send falls back to the demo code", async () => {
+  it("in local development a failed send is a 502, never a stored demo code", async () => {
     const proof = await passIdentity();
     vi.stubEnv("NODE_ENV", "development");
-    process.env.OTP_DEMO_MODE = "false";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "false";
     h.deliver.mockResolvedValueOnce({ ok: false, error: "SMS HTTP 401" });
     const send = await sendNew("phone", NEW_PHONE, proof);
-    expect(send.status).toBe(200);
-    expect((await send.json()).data.delivery).toBe("demo");
-    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).toContain("demo code stored instead");
+    expect(send.status).toBe(502);
     const res = await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof });
-    expect(res.status).toBe(200);
+    expect(res.status).not.toBe(200);
   });
 
   it("in production the demo flag cannot turn a failed send into a demo code", async () => {
@@ -603,7 +598,7 @@ describe("identity step", () => {
     expect(res.status).toBe(429);
   });
 
-  it("the demo code is not accepted for the identity step in production unless demo is switched on", async () => {
+  it("the demo code is never accepted for the identity step", async () => {
     await call(loginSend, "/api/auth/otp/send", { channel: "email", target: EMAIL }, null);
     stamp();
     const res = await call(verifyIdentity, "/api/security/verify-identity", { accessToken: TOKEN, password: "p", emailCode: "336699" }, null);

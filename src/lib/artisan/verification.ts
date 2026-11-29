@@ -3,11 +3,6 @@
  * NIN/BVN hit /api/verify/* (Prembly when keys set, format sandbox otherwise).
  */
 
-import {
-  DEMO_OTP_CODE,
-  isDemoOtp,
-  isDemoOtpAllowed,
-} from "@/lib/auth/demo-otp";
 import { verifyBvnApi, verifyNinApi } from "@/lib/ng-id-verify-client";
 import { formatWait } from "@/lib/format-wait";
 
@@ -16,7 +11,7 @@ export type VerifyStatus =
 
 export type OtpSession = {
   phone: string;
-  /** hashed or plain for demo storage never log in production */
+  /** Local session only; never log in production */
   code: string;
   expiresAt: number;
   attempts: number;
@@ -85,14 +80,12 @@ export function createOtpCode(): string {
 }
 
 /**
- * Send OTP for artisan phone verification.
- * Returns the code in `demoCode` so you can complete the flow without SMS keys.
- * In production, wire Africa's Talking and stop returning the code to the client.
+ * Local (client-only) OTP session, kept for the deprecated local store. The
+ * real flow is /api/auth/otp/send + /profile-verify; there is no demo code.
  */
 export function sendArtisanOtp(phone: string):
   | {
       ok: true;
-      demoCode: string;
       expiresInSec: number;
       resendInSec: number;
     }
@@ -114,8 +107,7 @@ export function sendArtisanOtp(phone: string):
       };
     }
   }
-  // When demo OTP is allowed, store 336699 so Send → Verify works without SMS.
-  const code = isDemoOtpAllowed("phone") ? DEMO_OTP_CODE : createOtpCode();
+  const code = createOtpCode();
   const now = Date.now();
   writeOtpSession({
     phone: normalizePhoneKey(p),
@@ -126,7 +118,6 @@ export function sendArtisanOtp(phone: string):
   });
   return {
     ok: true,
-    demoCode: code,
     expiresInSec: Math.floor(OTP_TTL_MS / 1000),
     resendInSec: Math.floor(OTP_RESEND_MS / 1000),
   };
@@ -137,23 +128,9 @@ export function verifyArtisanOtp(
   code: string,
 ): { ok: true } | { ok: false; error: string } {
   const entered = code.replace(/\D/g, "").trim();
-  /**
-   * Demo 336699: always pass when allowed (local or NEXT_PUBLIC_OTP_DEMO_MODE),
-   * even if Send stored a random code, session missing, or phone key mismatch.
-   * Send OTP still required only for non-demo codes.
-   */
-  if (isDemoOtp(entered) && isDemoOtpAllowed("phone")) {
-    writeOtpSession(null);
-    return { ok: true };
-  }
   const session = readOtpSession();
   if (!session) {
-    return {
-      ok: false,
-      error: isDemoOtpAllowed("phone")
-        ? `No code sent. Tap Send OTP, then enter ${DEMO_OTP_CODE} (demo).`
-        : "No code sent. Tap Send OTP first.",
-    };
+    return { ok: false, error: "No code sent. Tap Send OTP first." };
   }
   if (session.phone !== normalizePhoneKey(phone)) {
     return {
@@ -169,11 +146,7 @@ export function verifyArtisanOtp(
     writeOtpSession(null);
     return { ok: false, error: "Too many attempts. Send a new OTP." };
   }
-  // Also accept session code === demo when allowed (belt + suspenders)
-  if (
-    entered === session.code ||
-    (isDemoOtpAllowed("phone") && session.code === DEMO_OTP_CODE && isDemoOtp(entered))
-  ) {
+  if (entered === session.code) {
     writeOtpSession(null);
     return { ok: true };
   }
@@ -184,9 +157,7 @@ export function verifyArtisanOtp(
     ok: false,
     error:
       left > 0
-        ? isDemoOtpAllowed("phone")
-          ? `Wrong code. Use demo ${DEMO_OTP_CODE}, or ${left} attempt${left === 1 ? "" : "s"} left.`
-          : `Wrong code. ${left} attempt${left === 1 ? "" : "s"} left.`
+        ? `Wrong code. ${left} attempt${left === 1 ? "" : "s"} left.`
         : "Too many attempts. Send a new OTP.",
   };
 }

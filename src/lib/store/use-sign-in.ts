@@ -148,23 +148,8 @@ export function useSignIn(
       if (dig.length < 4) return "Enter the 6-digit code.";
       const phone = (userProfile?.phone || "").trim();
       if (!phone) return "No phone on this account.";
-      // Offline fast-path for local development only: the demo code is accepted
-      // by the client just where isDemoOtpAllowed("phone") says so (never in
-      // production once live SMS is on).
-      const { isDemoOtp, isDemoOtpAllowed } =
-        await import("@/lib/auth/demo-otp");
-      if (!isAppBackendOnline()) {
-        if (isDemoOtp(dig) && isDemoOtpAllowed("phone")) {
-          if (userProfile) {
-            const next = { ...userProfile, phoneVerified: true };
-            saveProfileToVault(next);
-            applySession(next);
-          }
-          setPostSwitchPhoneOtpRequired(false);
-          return null;
-        }
-        return "Server is unavailable.";
-      }
+      // No offline or demo shortcut: only the server can confirm a code.
+      if (!isAppBackendOnline()) return "Server is unavailable.";
       // The server is the only authority. A rejected or unreachable check never
       // falls back to a local "success": that would let anyone skip the SMS step.
       try {

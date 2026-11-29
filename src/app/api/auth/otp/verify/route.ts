@@ -2,12 +2,7 @@ import { createHash } from "crypto";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { normalizeNgPhone } from "@/lib/server/africastalking";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
-import {
-  DEMO_OTP_CODE,
-  emailOtpKey,
-  isDemoOtp,
-  isDemoOtpAllowed,
-} from "@/lib/auth/demo-otp";
+import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { profileToUserProfile } from "@/lib/supabase/mappers";
@@ -43,11 +38,8 @@ export async function POST(req: Request) {
 
   const channel = parsed.data.channel;
   const code = parsed.data.code.replace(/\D/g, "");
-  const demoHint = isDemoOtpAllowed(channel)
-    ? ` or use demo ${DEMO_OTP_CODE}`
-    : "";
   if (code.length < 4) {
-    return apiFail(`Enter the 6-digit code${demoHint}`, 400);
+    return apiFail(`Enter the 6-digit code`, 400);
   }
 
   const supabase = createServiceSupabase();
@@ -92,70 +84,60 @@ export async function POST(req: Request) {
     );
   }
 
-  // Demo code only works outside production (until real SMS/email delivery is production-ready)
-  const demoOk = isDemoOtp(code) && isDemoOtpAllowed(channel);
+  // No demo code: the code must be the one that was really sent.
+  const { data: rows, error } = await supabase
+    .from("phone_otps")
+    .select("*")
+    .eq("phone", dest)
+    .is("consumed_at", null)
+    .order("created_at", { ascending: false })
+    .limit(1);
 
-  if (!demoOk) {
-    const { data: rows, error } = await supabase
-      .from("phone_otps")
-      .select("*")
-      .eq("phone", dest)
-      .is("consumed_at", null)
-      .order("created_at", { ascending: false })
-      .limit(1);
-
-    if (error) return apiFail(error.message, 500);
-    const otp = rows?.[0];
-    if (!otp) {
-      return apiFail(`No active code. Tap Send code${demoHint}.`, 400);
-    }
-    if (new Date(otp.expires_at).getTime() < Date.now()) {
-      await supabase
-        .from("phone_otps")
-        .update({ consumed_at: new Date().toISOString() })
-        .eq("id", otp.id);
-      return apiFail(
-        `Code expired. Request a new one${demoHint}.`,
-        400,
-        "otp_expired",
-      );
-    }
-    if ((otp.attempts ?? 0) >= 5) {
-      await supabase
-        .from("phone_otps")
-        .update({ consumed_at: new Date().toISOString() })
-        .eq("id", otp.id);
-      return apiFail("Too many attempts. Request a new code.", 429);
-    }
-
-    const expected = hashCode(dest, code);
-    if (expected !== otp.code_hash) {
-      const nextAttempts = (otp.attempts ?? 0) + 1;
-      await supabase
-        .from("phone_otps")
-        .update({ attempts: nextAttempts })
-        .eq("id", otp.id);
-      return apiFail(
-        nextAttempts >= 4
-          ? "Too many incorrect codes. Please wait before requesting another code."
-          : "Incorrect code. Try again.",
-        401,
-        "otp_invalid",
-        { failedAttempts: nextAttempts, cooldownAfter: 4 },
-      );
-    }
-
+  if (error) return apiFail(error.message, 500);
+  const otp = rows?.[0];
+  if (!otp) {
+    return apiFail("No active code. Tap Send code.", 400);
+  }
+  if (new Date(otp.expires_at).getTime() < Date.now()) {
     await supabase
       .from("phone_otps")
       .update({ consumed_at: new Date().toISOString() })
       .eq("id", otp.id);
-  } else {
+    return apiFail(
+      "Code expired. Request a new one.",
+      400,
+      "otp_expired",
+    );
+  }
+  if ((otp.attempts ?? 0) >= 5) {
     await supabase
       .from("phone_otps")
       .update({ consumed_at: new Date().toISOString() })
-      .eq("phone", dest)
-      .is("consumed_at", null);
+      .eq("id", otp.id);
+    return apiFail("Too many attempts. Request a new code.", 429);
   }
+
+  const expected = hashCode(dest, code);
+  if (expected !== otp.code_hash) {
+    const nextAttempts = (otp.attempts ?? 0) + 1;
+    await supabase
+      .from("phone_otps")
+      .update({ attempts: nextAttempts })
+      .eq("id", otp.id);
+    return apiFail(
+      nextAttempts >= 4
+        ? "Too many incorrect codes. Please wait before requesting another code."
+        : "Incorrect code. Try again.",
+      401,
+      "otp_invalid",
+      { failedAttempts: nextAttempts, cooldownAfter: 4 },
+    );
+  }
+
+  await supabase
+    .from("phone_otps")
+    .update({ consumed_at: new Date().toISOString() })
+    .eq("id", otp.id);
 
   if (
     parsed.data.preferType === "motorist" &&
@@ -378,6 +360,6 @@ export async function POST(req: Request) {
     },
     accountType,
     userProfile: profile,
-    demoUsed: demoOk,
+    demoUsed: false,
   });
 }
