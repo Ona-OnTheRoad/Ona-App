@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "express-draft-redirect",
+  "title": "Unpaid Express drafts redirect to /express instead of router.back()",
+  "plan": "docs/review-guides/express-draft-redirect.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "no-router-back",
+      "stage": "code",
+      "expectation": "useJobLoad never calls router.back(); an express_pending_payment job triggers router.replace to a fixed route.",
+      "affectedAreas": ["src/components/jobs/job-flow-screen/use-job-load.ts"],
+      "verification": "Hook test asserts back() is never called; source inspection.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "customer-to-express",
+      "stage": "code",
+      "expectation": "A customer loading an unpaid Express draft is sent to /express with replace (not push), and the draft is not committed to job state.",
+      "affectedAreas": ["src/components/jobs/job-flow-screen/use-job-load.ts"],
+      "verification": "Hook test with an express_pending_payment snapshot for a motorist.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "pro-fallback",
+      "stage": "code",
+      "expectation": "A professional loading such a job is sent to /jobs with replace.",
+      "affectedAreas": ["src/components/jobs/job-flow-screen/use-job-load.ts"],
+      "verification": "Hook test with accountType professional.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "normal-jobs-unchanged",
+      "stage": "code",
+      "expectation": "A job in any other flow status still commits and does not redirect.",
+      "affectedAreas": ["src/components/jobs/job-flow-screen/use-job-load.ts"],
+      "verification": "Hook test; existing job-flow-screen tests pass.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "handoff-corrected",
+      "stage": "code",
+      "expectation": "HANDOFF.md drops the router.back() leftover item and states that the admin unlock signing fallback is fixed while the idle-timeout mismatch remains.",
+      "affectedAreas": ["docs/HANDOFF.md", "docs/BACKEND_FIXES_STATUS.md"],
+      "verification": "Source inspection against src/lib/server/modules/sensitive-unlock.ts and security.ts.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Full test suite, typecheck and lint pass.",
+      "affectedAreas": [],
+      "verification": "npm run lint && npm run typecheck && npm run test.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-direct-link",
+      "stage": "live",
+      "expectation": "On localhost or ona-dev-app: with an unpaid Express draft, opening /jobs/<draft id> directly (new tab or refresh) lands on /express at the payment step; browser Back from there does not return to the draft URL.",
+      "affectedAreas": [],
+      "verification": "Manual check with a customer account holding an unpaid Express draft.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": ["To be filled in at handoff."],
+    "external": ["To be filled in at handoff."]
+  }
+}
