@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthNavigate } from "@/components/auth/auth-transition";
 import { Button } from "@/components/ui/button";
 import { OnaScreen, OnaTitle } from "@/components/ui/ona-screen";
 import { useFeedbackToast } from "@/lib/use-feedback-toast";
+import { checkEmailAvailable, EMAIL_TAKEN_MESSAGE } from "@/lib/email-available";
 import { formatInternationalPhone } from "@/lib/phone-codes";
 import {
   carriedPhoneProof,
@@ -34,12 +35,13 @@ export function SignupDetails() {
   const { exiting, go } = useAuthNavigate();
   const params = useSearchParams();
   const fields = useMotoristFields();
+  const checkingEmail = useRef(false);
   const [formError, setFormError] = useState(params.get("err") || "");
   useFeedbackToast("", formError);
   const from = params.get("from");
   const dualEntry = from === "menu" || from === "profile";
 
-  const onContinue = () => {
+  const onContinue = async () => {
     const values = accountValuesOf({
       ...fields,
       password: "",
@@ -54,6 +56,20 @@ export function SignupDetails() {
     if (err) {
       setFormError(err);
       return;
+    }
+    // Tell the person now, not after the verify and wizard steps. Someone adding
+    // a second role from the menu/profile (locked / dual) already owns this email.
+    if (!dualEntry && !fields.dualSignup && !fields.emailLocked) {
+      if (checkingEmail.current) return;
+      checkingEmail.current = true;
+      try {
+        if ((await checkEmailAvailable(fields.email.trim())) === "taken") {
+          setFormError(EMAIL_TAKEN_MESSAGE);
+          return;
+        }
+      } finally {
+        checkingEmail.current = false;
+      }
     }
     setFormError("");
     const isDual = dualEntry || fields.dualSignup;
