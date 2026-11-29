@@ -62,15 +62,25 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
         status: body.status as "draft" | "active" | "archived" | undefined,
         isProfessionalOnly: body.isProfessionalOnly as boolean | undefined,
         primaryImageUrl: body.primaryImageUrl as string | null | undefined,
-        listingOverride: (body.listingOverride ?? null) as
-          | "available"
-          | "low_stock"
-          | "out_of_stock"
-          | "pre_order"
-          | "coming_soon"
-          | null
-          | undefined,
-        attributes: (body.attributes ?? null) as Record<string, unknown> | null | undefined,
+        // Only patch when the client sent the key. `?? null` would clear
+        // listing_override / attributes on every Save that omits them, and
+        // attributes is NOT NULL default '{}' in the DB.
+        listingOverride: Object.prototype.hasOwnProperty.call(
+          body,
+          "listingOverride",
+        )
+          ? ((body.listingOverride ?? null) as
+              | "available"
+              | "low_stock"
+              | "out_of_stock"
+              | "pre_order"
+              | "coming_soon"
+              | null)
+          : undefined,
+        attributes: Object.prototype.hasOwnProperty.call(body, "attributes")
+          ? (((body.attributes as Record<string, unknown> | null) ??
+              {}) as Record<string, unknown>)
+          : undefined,
       },
       auth.session.userId,
     );
