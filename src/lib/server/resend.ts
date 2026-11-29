@@ -69,8 +69,9 @@ export async function sendSignupConfirmationEmail(input: {
   const first = input.fullName.trim().split(/\s+/)[0] || "there";
   const appUrl =
     process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://336699.vercel.app";
+  const supportEmail = getSupportEmail();
 
-  const subject = `Welcome to Ona your ${roleLabel} account is ready`;
+  const subject = `Welcome to Ona: your ${roleLabel} account is ready`;
   const text = [
     `Hi ${first},`,
     ``,
@@ -78,16 +79,14 @@ export async function sendSignupConfirmationEmail(input: {
     ``,
     `Log in: ${appUrl}/login/signin`,
     ``,
-    `If you did not create this account, contact support@ona.com.`,
+    `If you did not create this account, contact ${supportEmail}.`,
     ``,
     `Ona`,
   ].join("\n");
 
   const html = `
  <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0f172a">
- <p style="font-size:22px;font-weight:800;margin:0 0 4px">
- <span style="color:#FF6B35">Oga</span>Mecho
- </p>
+ <p style="font-size:22px;font-weight:800;margin:0 0 4px">Ona</p>
  <p style="color:#64748b;margin:0 0 20px;font-size:13px">Roadside help when you need it</p>
  <h1 style="font-size:18px;margin:0 0 12px">Account confirmed</h1>
  <p style="font-size:14px;line-height:1.5;margin:0 0 12px">Hi ${escapeHtml(first)},</p>
@@ -101,11 +100,17 @@ export async function sendSignupConfirmationEmail(input: {
  </a>
  </p>
  <p style="font-size:12px;color:#64748b;line-height:1.4">
- If you did not create this account, ignore this email or contact support@ona.com.
+ If you did not create this account, ignore this email or contact ${escapeHtml(supportEmail)}.
  </p>
  </div>`;
 
   return sendResendEmail({ to: input.to, subject, html, text });
+}
+
+const DEFAULT_SUPPORT_EMAIL = "support@ona.com";
+
+function getSupportEmail(): string {
+  return process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || DEFAULT_SUPPORT_EMAIL;
 }
 
 function escapeHtml(s: string): string {
