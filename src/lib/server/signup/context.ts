@@ -8,8 +8,13 @@ export type SignupContext = {
   supabase: ReturnType<typeof createServiceSupabase>;
   /** Parsed body; `phone` is already the canonical number. */
   input: SignupInput;
-  /** Lower-cased, trimmed email. */
+  /**
+   * Lower-cased, trimmed address the auth account is keyed on. For a Customer
+   * who gave no email this is the hidden placeholder: never store, show or mail it.
+   */
   email: string;
+  /** True when `email` is the hidden placeholder, not a real address. */
+  emailIsPlaceholder: boolean;
   role: UserRole;
   /** Digits only. */
   nin: string;

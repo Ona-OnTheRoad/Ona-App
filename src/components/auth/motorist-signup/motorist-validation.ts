@@ -52,13 +52,13 @@ export function isStep1Ok(v: AccountValues): boolean {
     ? isValidFullName(v.fullName) &&
         genderDobOk &&
         !phoneNationalError(v.phoneNational) &&
-        isValidEmail(v.email) &&
+        (!v.email.trim() || isValidEmail(v.email)) &&
         isDualPasswordOk(v.password) &&
         !optionalIdError(v)
     : isValidFullName(v.fullName) &&
         genderDobOk &&
         !phoneNationalError(v.phoneNational) &&
-        isValidEmail(v.email) &&
+        (!v.email.trim() || isValidEmail(v.email)) &&
         isValidPassword(v.password) &&
         v.confirmPassword === v.password &&
         v.confirmPassword.length > 0 &&
@@ -72,7 +72,7 @@ export function validateStep1(v: AccountValues): string | null {
       genderError(v.gender) ||
       dobError(v.dateOfBirth) ||
       phoneNationalError(v.phoneNational) ||
-      emailError(v.email) ||
+      emailError(v.email, true) ||
       optionalIdError(v);
     if (base) return base;
     if (!isDualPasswordOk(v.password)) {
@@ -85,7 +85,7 @@ export function validateStep1(v: AccountValues): string | null {
     genderError(v.gender) ||
     dobError(v.dateOfBirth) ||
     phoneNationalError(v.phoneNational) ||
-    emailError(v.email) ||
+    emailError(v.email, true) ||
     optionalIdError(v) ||
     passwordError(v.password) ||
     confirmPasswordError(v.password, v.confirmPassword)
@@ -103,7 +103,7 @@ export function validateDetails(v: AccountValues): string | null {
     genderError(v.gender) ||
     dobError(v.dateOfBirth) ||
     phoneNationalError(v.phoneNational) ||
-    emailError(v.email) ||
+    emailError(v.email, true) ||
     optionalIdError(v)
   );
 }

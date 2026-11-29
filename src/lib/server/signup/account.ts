@@ -6,6 +6,7 @@ import {
   logSignupEvent,
   passwordClient,
 } from "@/lib/server/signup/helpers";
+import { isPlaceholderEmail } from "@/lib/placeholder-email";
 import { passwordError } from "@/lib/signup-validation";
 
 /** Returns the account to write to, or the rejection to send. */
@@ -41,6 +42,31 @@ export async function createOrAttachUser(
         403,
         "identity_mismatch",
       );
+    }
+    // Password verified. A phone-only account (hidden placeholder address) that is
+    // adding a role with a real email swaps the placeholder for that address.
+    const authEmail = String(signed.data.user.email || "").toLowerCase();
+    if (isPlaceholderEmail(authEmail) && !ctx.emailIsPlaceholder) {
+      const taken = await supabase
+        .from("profiles")
+        .select("id")
+        .ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`))
+        .limit(2);
+      if ((taken.data || []).some((r: { id: string }) => r.id !== attachUserId)) {
+        return apiFail(
+          "An account with this email already exists. Log in instead, or use a different email.",
+          409,
+          "email_exists",
+        );
+      }
+      const swapped = await supabase.auth.admin.updateUserById(attachUserId, {
+        email,
+        email_confirm: true,
+      });
+      if (swapped.error) {
+        const f = friendlyAuthError(swapped.error.message);
+        return apiFail(f.message, f.status, f.code);
+      }
     }
     const sideTable =
       role === "motorist" ? "motorist_profiles" : "repair_pro_profiles";
@@ -132,7 +158,9 @@ export async function upsertBaseProfile(
   ctx: SignupContext,
   userId: string,
 ): Promise<Response | null> {
-  const { supabase, input, email, role, eventBase } = ctx;
+  const { supabase, input, email, emailIsPlaceholder, role, eventBase } = ctx;
+  // The hidden placeholder is never written to the profile.
+  const profileEmail = emailIsPlaceholder ? null : email;
   // 2) Enrich profile (service role bypasses RLS; trigger may have inserted stub)
   // Dual accounts: do not wipe the other role only set active role to the one signing up
   // Always force is_active true on signup / dual-role add (never inherit a frozen flag)
@@ -141,7 +169,7 @@ export async function upsertBaseProfile(
       id: userId,
       full_name: input.fullName,
       phone: input.phone || null,
-      email,
+      email: profileEmail,
       city: input.city || null,
       area: input.area || null,
       avatar_url: input.avatarUrl || null,
@@ -164,7 +192,7 @@ export async function upsertBaseProfile(
           id: userId,
           full_name: input.fullName,
           phone: input.phone || null,
-          email,
+          email: profileEmail,
           city: input.city || null,
           area: input.area || null,
           avatar_url: input.avatarUrl || null,

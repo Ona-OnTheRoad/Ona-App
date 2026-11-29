@@ -13,7 +13,8 @@ import { guarantorInputSchema } from "@/lib/server/identity/guarantor";
  * sending email and allows immediate sign-in.
  */
 export const bodySchema = z.object({
-  email: z.string().email(),
+  /** Optional for Customers (a hidden internal address is used); required for Service Pros. */
+  email: z.union([z.literal(""), z.string().email()]).optional(),
   password: z.string().min(6),
   fullName: z.string().min(2).max(120),
   phone: z.string().min(7).max(32),
@@ -90,8 +91,8 @@ export const bodySchema = z.object({
   refCode: z.string().max(30).optional(),
   /**
    * Proof from /api/auth/otp/signup/verify that this phone received an SMS code.
-   * Optional and best-effort: an invalid/expired/other-number proof is ignored
-   * (the account is simply created unverified), never an error.
+   * Compulsory for a new account: the route refuses (400 phone_not_verified)
+   * unless this is a valid, unexpired proof for exactly this phone.
    */
   phoneProof: z.string().max(600).optional(),
   /**

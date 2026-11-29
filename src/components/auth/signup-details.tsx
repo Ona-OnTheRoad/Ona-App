@@ -59,7 +59,8 @@ export function SignupDetails() {
     }
     // Tell the person now, not after the verify and wizard steps. Someone adding
     // a second role from the menu/profile (locked / dual) already owns this email.
-    if (!dualEntry && !fields.dualSignup && !fields.emailLocked) {
+    // Email is optional for Customers: only check one that was typed.
+    if (!dualEntry && !fields.dualSignup && !fields.emailLocked && fields.email.trim()) {
       if (checkingEmail.current) return;
       checkingEmail.current = true;
       try {

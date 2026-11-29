@@ -42,8 +42,14 @@ export function useSignup(
             }
           : profile;
 
-      if (!normalized.email?.trim() || !normalized.password) {
-        return "Email and password are required to create your account.";
+      // Customers may sign up without an email; Service Pros may not.
+      if (
+        !normalized.password ||
+        (normalized.accountType === "professional" && !normalized.email?.trim())
+      ) {
+        return normalized.accountType === "professional"
+          ? "Email and password are required to create your account."
+          : "A password is required to create your account.";
       }
 
       // Hard requirement: live Supabase write no silent local-only signup

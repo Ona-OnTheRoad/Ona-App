@@ -117,7 +117,8 @@ export function checkIdentityAvailable(
       message: "Enter a correct phone number (at least 10 digits).",
     };
   }
-  if (!email.includes("@") || email.length < 5) {
+  // Email is optional for Customers; Service Pros are required to give one by the form.
+  if (email && (!email.includes("@") || email.length < 5)) {
     return {
       ok: false,
       field: "email",
@@ -152,7 +153,7 @@ export function checkIdentityAvailable(
         message: `This phone is already used on a ${label} account. Use another number or log in instead.`,
       };
     }
-    if (normalizeEmail(c.email) === email) {
+    if (email && normalizeEmail(c.email) === email) {
       return {
         ok: false,
         field: "email",

@@ -6,6 +6,9 @@ import { sendSignupConfirmationEmail } from "@/lib/server/resend";
 import type { SignupContext, VerifiedFlags } from "@/lib/server/signup/context";
 import { logSignupEvent, passwordClient } from "@/lib/server/signup/helpers";
 
+/** Internal marker: the account has no real email, so no confirmation is sent. */
+class SkipMail extends Error {}
+
 type SignupAccount = {
   userId: string;
   createdNew: boolean;
@@ -28,7 +31,7 @@ export function buildSignupSuccessData(
   phoneVerified: boolean,
   warning?: string,
 ) {
-  const { input, email, role, nin, bvn, hasNin, hasBvn } = ctx;
+  const { input, email, emailIsPlaceholder, role, nin, bvn, hasNin, hasBvn } = ctx;
   const now = new Date().toISOString();
   return {
     userId: account.userId,
@@ -42,7 +45,7 @@ export function buildSignupSuccessData(
       role,
       full_name: input.fullName,
       phone: input.phone,
-      email,
+      email: emailIsPlaceholder ? null : email,
       city: input.city || null,
       area: input.area || null,
       gender: input.gender,
@@ -108,10 +111,11 @@ export async function finishSignup(
       password: input.password,
     });
   }
-  // Confirmation email (Resend) non-blocking
+  // Confirmation email (Resend) non-blocking. No real email, nothing to send.
   let emailSent: boolean | null = null;
   let emailError: string | null = null;
   try {
+    if (ctx.emailIsPlaceholder) throw new SkipMail();
     const mail = await sendSignupConfirmationEmail({
       to: email,
       fullName: input.fullName,
@@ -120,8 +124,12 @@ export async function finishSignup(
     emailSent = mail.ok;
     if (!mail.ok) emailError = mail.error;
   } catch (e) {
-    emailSent = false;
-    emailError = e instanceof Error ? e.message : "email failed";
+    if (e instanceof SkipMail) {
+      emailSent = null;
+    } else {
+      emailSent = false;
+      emailError = e instanceof Error ? e.message : "email failed";
+    }
   }
 
   // Phone proven by SMS at the signup step: stamp it verified. Only a valid,

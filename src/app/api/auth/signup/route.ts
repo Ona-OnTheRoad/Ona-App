@@ -3,6 +3,7 @@ import { apiFail } from "@/lib/server/api-json";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { canonicalPhone } from "@/lib/server/phone-match";
+import { isPlaceholderEmail, placeholderEmailForPhone } from "@/lib/placeholder-email";
 import { verifyPhoneProof } from "@/lib/server/otp/phone-proof";
 import { checkSignupIds, storeIdLookup } from "@/lib/server/identity/signup-id-check";
 import { createOrAttachUser, upsertBaseProfile } from "@/lib/server/signup/account";
@@ -83,13 +84,13 @@ export async function POST(req: Request) {
   }
 
   const input = parsed.data;
-  const submittedEmail = input.email.trim().toLowerCase();
-  if (!submittedEmail || !submittedEmail.includes("@")) {
-    return apiFail(
-      "Email is required for Customer and Service Pro signup.",
-      400,
-      "validation",
-    );
+  const realEmail = (input.email || "").trim().toLowerCase();
+  if (realEmail && !realEmail.includes("@")) {
+    return apiFail("Enter a valid email address.", 400, "validation");
+  }
+  // Service Pros must give an email. Customers may sign up with the phone only.
+  if (!realEmail && input.accountType === "professional") {
+    return apiFail("Email is required for Service Pro signup.", 400, "validation");
   }
   // Store canonical phone so login must match the same signup number
   const phoneCanonical = canonicalPhone(input.phone);
@@ -102,6 +103,12 @@ export async function POST(req: Request) {
   }
   // Normalize in-place for all profile writes below
   input.phone = phoneCanonical;
+  // No email given: key the account on a hidden internal address (never stored
+  // on the profile, shown, or mailed).
+  const submittedEmail = realEmail || placeholderEmailForPhone(phoneCanonical) || "";
+  if (!submittedEmail) {
+    return apiFail("Phone number is required.", 400, "validation");
+  }
   const role: UserRole =
     input.accountType === "professional" ? "repair_pro" : "motorist";
   const nin = (input.nin || "").replace(/\D/g, "");
@@ -112,13 +119,15 @@ export async function POST(req: Request) {
   const ageRejection = rejectInvalidAge(input);
   if (ageRejection) return ageRejection;
 
-  const attach = await resolveAttachUser(input, submittedEmail);
+  const attach = await resolveAttachUser(input, submittedEmail, Boolean(realEmail));
   if (attach instanceof Response) return attach;
   const { attachUserId, email } = attach;
+  const emailIsPlaceholder = isPlaceholderEmail(email);
 
   const supabase = createServiceSupabase();
   const eventBase = {
-    email,
+    // The hidden address is never logged as the person's email.
+    email: emailIsPlaceholder ? "" : email,
     full_name: input.fullName,
     phone: input.phone,
     account_type: input.accountType,
@@ -126,7 +135,7 @@ export async function POST(req: Request) {
     date_of_birth: input.dateOfBirth,
   };
   const ctx: SignupContext = {
-    supabase, input, email, role, nin, bvn, hasNin, hasBvn, eventBase,
+    supabase, input, email, emailIsPlaceholder, role, nin, bvn, hasNin, hasBvn, eventBase,
   };
 
   const phoneRejection = await rejectTakenPhone(ctx, attachUserId);

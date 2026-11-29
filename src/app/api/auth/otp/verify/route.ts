@@ -75,13 +75,24 @@ export async function POST(req: Request) {
     profileRow = (found as ProfileRow | null) || null;
   }
 
-  if (!profileRow?.email || !profileRow.id) {
+  if (!profileRow?.id) {
     return apiFail(
       channel === "phone"
         ? "This phone is not registered. Use the exact number from signup."
         : "No registered account for this email. Sign up first.",
       404,
     );
+  }
+
+  // The auth account is keyed on an email. A phone-only customer has none on the
+  // profile, so use the hidden internal address (never returned to the client).
+  let authEmail = profileRow.email || "";
+  if (!authEmail) {
+    const { data: authUser } = await supabase.auth.admin.getUserById(profileRow.id);
+    authEmail = String(authUser?.user?.email || "").trim().toLowerCase();
+  }
+  if (!authEmail) {
+    return apiFail("Could not create login session", 500);
   }
 
   // No demo code: the code must be the one that was really sent.
@@ -175,7 +186,7 @@ export async function POST(req: Request) {
   const { data: linkData, error: linkErr } =
     await supabase.auth.admin.generateLink({
       type: "magiclink",
-      email: profileRow.email,
+      email: authEmail,
     });
 
   if (linkErr || !linkData?.properties) {
@@ -191,7 +202,7 @@ export async function POST(req: Request) {
 
   if (emailOtp) {
     const verified = await supabase.auth.verifyOtp({
-      email: profileRow.email,
+      email: authEmail,
       token: emailOtp,
       type: "email",
     });

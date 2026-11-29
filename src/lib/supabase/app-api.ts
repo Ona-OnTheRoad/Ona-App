@@ -5,6 +5,7 @@
  * Falls back gracefully when keys/session missing.
  */
 
+import { placeholderEmailForPhone } from "@/lib/placeholder-email";
 import {
   invalidateProfileCache,
   loadProfileCached,
@@ -133,7 +134,8 @@ export async function backendSignUp(input: {
           : {}),
       },
       body: JSON.stringify({
-        email: input.email,
+        // Blank is fine for a Customer: the server uses a hidden address.
+        email: input.email?.trim() || undefined,
         password: input.password,
         fullName: input.fullName,
         phone: input.phone,
@@ -233,6 +235,12 @@ export async function backendSignUp(input: {
 
   // Establish browser session so the app is logged in immediately
   const sb = getAppSupabase();
+  // The address the account is keyed on: the typed email, or the hidden one for a
+  // phone-only Customer (derived from the phone, matching what the server made).
+  const signInEmail =
+    input.email?.trim().toLowerCase() ||
+    placeholderEmailForPhone(input.phone) ||
+    "";
   if (
     sb &&
     json.data.session?.access_token &&
@@ -245,7 +253,7 @@ export async function backendSignUp(input: {
     if (sessionErr) {
       // Fallback: password sign-in so signup never leaves user "not signed in"
       const { error: loginErr } = await sb.auth.signInWithPassword({
-        email: input.email.trim().toLowerCase(),
+        email: signInEmail,
         password: input.password,
       });
       if (loginErr) {
@@ -259,7 +267,7 @@ export async function backendSignUp(input: {
   } else if (sb && json.data.userId) {
     // Account saved but no session tokens try password login once
     const { error: loginErr } = await sb.auth.signInWithPassword({
-      email: input.email.trim().toLowerCase(),
+      email: signInEmail,
       password: input.password,
     });
     if (loginErr) {
