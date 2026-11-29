@@ -13,7 +13,6 @@ import {
   signupOtpKey,
 } from "@/lib/server/otp/signup-otp";
 import { canonicalPhone } from "@/lib/server/phone-match";
-import { isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { formatWait } from "@/lib/format-wait";
@@ -88,70 +87,58 @@ export async function POST(req: Request) {
       );
     }
 
-    // Development only: never lets the demo code mint a proof in production.
-    const demoOk =
-      isDemoOtp(code) &&
-      process.env.NODE_ENV !== "production" &&
-      isDemoOtpAllowed("phone");
-    if (!demoOk) {
-      const { data: rows, error } = await supabase
-        .from("phone_otps")
-        .select("*")
-        .eq("phone", dest)
-        .is("consumed_at", null)
-        .order("created_at", { ascending: false })
-        .limit(1);
-      if (error) return apiFail("Could not check the code. Try again.", 500);
-      const otp = rows?.[0] as
-        | { id: string; code_hash: string; expires_at: string; attempts?: number }
-        | undefined;
-      if (!otp) {
-        return apiFail("No active code. Tap Resend code.", 400, "otp_missing");
-      }
-      const consume = () =>
-        supabase
-          .from("phone_otps")
-          .update({ consumed_at: new Date().toISOString() })
-          .eq("id", otp.id);
-
-      if (new Date(otp.expires_at).getTime() < Date.now()) {
-        await consume();
-        return apiFail("Code expired. Request a new one.", 400, "otp_expired");
-      }
-      if ((otp.attempts ?? 0) >= SIGNUP_OTP_MAX_ATTEMPTS) {
-        await consume();
-        return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
-      }
-      if (!sameHash(hashSignupCode(phone, code), String(otp.code_hash))) {
-        const failed = (otp.attempts ?? 0) + 1;
-        await supabase
-          .from("phone_otps")
-          .update({ attempts: failed })
-          .eq("id", otp.id);
-        return apiFail(
-          failed >= SIGNUP_OTP_MAX_ATTEMPTS
-            ? "Too many incorrect codes. Request a new code."
-            : "Incorrect code. Try again.",
-          401,
-          "otp_invalid",
-          { failedAttempts: failed, maxAttempts: SIGNUP_OTP_MAX_ATTEMPTS },
-        );
-      }
-      await consume();
-    } else {
-      await supabase
+    // No demo code: the code must be the one texted to this number.
+    const { data: rows, error } = await supabase
+      .from("phone_otps")
+      .select("*")
+      .eq("phone", dest)
+      .is("consumed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error) return apiFail("Could not check the code. Try again.", 500);
+    const otp = rows?.[0] as
+      | { id: string; code_hash: string; expires_at: string; attempts?: number }
+      | undefined;
+    if (!otp) {
+      return apiFail("No active code. Tap Resend code.", 400, "otp_missing");
+    }
+    const consume = () =>
+      supabase
         .from("phone_otps")
         .update({ consumed_at: new Date().toISOString() })
-        .eq("phone", dest)
-        .is("consumed_at", null);
+        .eq("id", otp.id);
+
+    if (new Date(otp.expires_at).getTime() < Date.now()) {
+      await consume();
+      return apiFail("Code expired. Request a new one.", 400, "otp_expired");
     }
+    if ((otp.attempts ?? 0) >= SIGNUP_OTP_MAX_ATTEMPTS) {
+      await consume();
+      return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
+    }
+    if (!sameHash(hashSignupCode(phone, code), String(otp.code_hash))) {
+      const failed = (otp.attempts ?? 0) + 1;
+      await supabase
+        .from("phone_otps")
+        .update({ attempts: failed })
+        .eq("id", otp.id);
+      return apiFail(
+        failed >= SIGNUP_OTP_MAX_ATTEMPTS
+          ? "Too many incorrect codes. Request a new code."
+          : "Incorrect code. Try again.",
+        401,
+        "otp_invalid",
+        { failedAttempts: failed, maxAttempts: SIGNUP_OTP_MAX_ATTEMPTS },
+      );
+    }
+    await consume();
 
     let proof: string;
     try {
       proof = issuePhoneProof(phone).proof;
     } catch (e) {
       console.error("otp.signup.proof_unavailable", e instanceof Error ? e.message : e);
-      return apiFail("Could not confirm the code. You can skip for now.", 503, "proof_unavailable");
+      return apiFail("Could not confirm the code. Please try again.", 503, "proof_unavailable");
     }
     return apiOk({
       verified: true,

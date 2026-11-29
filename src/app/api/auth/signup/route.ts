@@ -3,6 +3,7 @@ import { apiFail } from "@/lib/server/api-json";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { canonicalPhone } from "@/lib/server/phone-match";
+import { verifyPhoneProof } from "@/lib/server/otp/phone-proof";
 import { checkSignupIds, storeIdLookup } from "@/lib/server/identity/signup-id-check";
 import { createOrAttachUser, upsertBaseProfile } from "@/lib/server/signup/account";
 import { runSignupAftercare } from "@/lib/server/signup/aftercare";
@@ -130,6 +131,18 @@ export async function POST(req: Request) {
 
   const phoneRejection = await rejectTakenPhone(ctx, attachUserId);
   if (phoneRejection) return phoneRejection;
+
+  // Phone verification is compulsory for a new account: the number must have
+  // received a code (signed proof from /api/auth/otp/signup/verify). Adding a
+  // second role to a signed-in identity reuses that identity's number, so it
+  // is exempt.
+  if (!attachUserId && !verifyPhoneProof(input.phoneProof, input.phone)) {
+    return apiFail(
+      "Verify your phone number with the code we text you, then try again.",
+      400,
+      "phone_not_verified",
+    );
+  }
 
   // The bank, not the browser, says who holds the payout account. From here
   // on `input.bankAccountName` is the bank's answer or empty.

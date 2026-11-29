@@ -86,14 +86,16 @@ function proBody(extra: Record<string, unknown> = {}) {
     email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "professional",
     gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba", businessName: "Ada Autos",
     primaryService: "mechanic", services: ["mechanic"], bio: "Engine work", yearsExperience: "5",
-    guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" }, ...extra,
+    guarantor: { fullName: "Bola Guarantor", phone: "+2348098765432", relationship: "Brother" },
+    phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
   };
 }
 function motoristBody(extra: Record<string, unknown> = {}) {
   return {
     email: EMAIL, password: PASSWORD, fullName: "Ada User", phone: PHONE, accountType: "motorist",
     gender: "female", dateOfBirth: "1990-05-05", city: "Lagos", area: "Yaba",
-    vehicleMake: "Toyota", vehicleModel: "Corolla", ...extra,
+    vehicleMake: "Toyota", vehicleModel: "Corolla",
+    phoneProof: issuePhoneProof(String(extra.phone ?? PHONE)).proof, ...extra,
   };
 }
 function post(body: Record<string, unknown>) {
@@ -110,6 +112,8 @@ const accountWrites = (sb: ServiceFake) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  // Phone verification is compulsory, so every signup body carries a signed proof.
+  process.env.OTP_PROOF_SECRET ||= "signup-route-test-secret";
   mocks.getUser.mockResolvedValue({ data: { user }, error: null });
   mocks.anonSignIn.mockResolvedValue(signedIn());
   mocks.serviceSignIn.mockResolvedValue(signedIn());
@@ -122,7 +126,7 @@ beforeEach(() => {
 describe("POST /api/auth/signup service-client session isolation", () => {
   it("lets a signed-in motorist attach the Service Pro role and keeps the motorist side", async () => {
     const sb = setup(existingMotorist());
-    const res = await post(proBody({ access_token: "valid-access-token" }));
+    const res = await post(proBody({ access_token: "valid-access-token", phoneProof: undefined }));
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -405,12 +409,21 @@ describe("POST /api/auth/signup phone proof (verified at the signup step)", () =
     expect(sb.rows.motorist_profiles[0]).toMatchObject({ phone_verified: true });
   });
 
-  it("creates the account unverified when no proof is sent (skipped step)", async () => {
+  it("refuses to create the account when no proof is sent (phone code is compulsory)", async () => {
     const sb = setup({});
-    const res = await post(motoristBody());
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(sb.rows.profiles[0].phone_verified).toBeUndefined();
+    const res = await post(motoristBody({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
+    expect(accountWrites(sb)).toEqual([]);
+  });
+
+  it("refuses a Service Pro signup with no proof too", async () => {
+    setup({});
+    const res = await post(proBody({ phoneProof: undefined }));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -418,12 +431,13 @@ describe("POST /api/auth/signup phone proof (verified at the signup step)", () =
     ["an expired proof", () => issuePhoneProof(PHONE, Date.now() - PHONE_PROOF_TTL_MS - 1000).proof],
     ["a tampered proof", () => issuePhoneProof(PHONE).proof.slice(0, -3) + "AAA"],
     ["garbage", () => "not-a-proof"],
-  ])("still creates the account, unverified, for %s", async (_name, make) => {
+  ])("refuses to create the account for %s", async (_name, make) => {
     const sb = setup({});
     const res = await post(motoristBody({ phoneProof: make() }));
-    expect(res.status).toBe(200);
-    expect((await res.json()).data.extras.phoneVerified).toBe(false);
-    expect(sb.rows.profiles[0].phone_verified).toBeUndefined();
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(mocks.createUser).not.toHaveBeenCalled();
+    expect(accountWrites(sb)).toEqual([]);
   });
 
   it("uses the number the account is created with, not one the client claims", async () => {

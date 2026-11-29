@@ -137,8 +137,8 @@ export function useSignup(
         docsStatus: normalized.docsStatus,
         certificationFileName: normalized.certificationFileName,
         certificationFileDataUrl: certData,
-        // From the optional "Verify your number" step. The server only honours it
-        // for exactly this phone and ignores anything stale or invalid.
+        // From the compulsory "Verify your number" step. The server refuses a new
+        // account unless this is a valid, unexpired proof for exactly this phone.
         phoneProof: loadSignupDraft()?.phoneProof || undefined,
         // Dual role: keep motorist when adding Service Pro (and vice versa)
         keepOtherRole: true,
