@@ -74,15 +74,27 @@ export function VerifyIdentityStep({
             {busy ? "Sending…" : "Send code to email"}
           </button>
         ) : (
-          <input
-            className={fieldClass}
-            placeholder="000000"
-            value={emailCode}
-            onChange={(e) =>
-              onEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-            }
-            maxLength={6}
-          />
+          <div className="space-y-1.5">
+            <input
+              className={fieldClass}
+              placeholder="000000"
+              value={emailCode}
+              onChange={(e) =>
+                onEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+              }
+              maxLength={6}
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onSendEmailOtp}
+                className="border-0 bg-transparent p-0 text-[11px] font-semibold text-brand disabled:opacity-50"
+              >
+                Resend code
+              </button>
+            </div>
+          </div>
         )}
       </div>
 
@@ -100,14 +112,16 @@ export function VerifyIdentityStep({
         </div>
       )}
 
-      <button
-        type="button"
-        disabled={busy}
-        onClick={onVerify}
-        className="h-10 w-full rounded-xl border-0 bg-brand text-[13px] font-bold text-white disabled:opacity-50"
-      >
-        {busy ? "Verifying…" : "Verify identity"}
-      </button>
+      {emailCodeSent && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onVerify}
+          className="h-10 w-full rounded-xl border-0 bg-brand text-[13px] font-bold text-white disabled:opacity-50"
+        >
+          {busy ? "Verifying…" : "Verify identity"}
+        </button>
+      )}
     </div>
   );
 }

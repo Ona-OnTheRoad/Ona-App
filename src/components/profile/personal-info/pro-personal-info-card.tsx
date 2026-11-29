@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertCircle, Camera, ChevronRight, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarFileInput } from "@/components/profile/shared/avatar-picker";
+import type { UpdateUserProfile } from "@/components/profile/shared/types";
 import type { UserProfile } from "@/lib/types";
 import { avatarInitials } from "@/lib/brand";
 import { formatProSkill } from "@/lib/pro-service-id";
@@ -12,18 +13,22 @@ import { resolveProVerificationBanner } from "@/lib/profile/pro-verification-ban
 import { memberSinceLabel } from "@/lib/profile-system";
 import { useApp } from "@/lib/store";
 import { toastError, toastSuccess } from "@/lib/toast";
+import { ContactSecurityCard } from "./contact-security-card";
 
 interface ProPersonalInfoCardProps {
   userProfile: UserProfile;
   isLight?: boolean;
   accessToken: string;
+  updateUserProfile?: UpdateUserProfile;
   onAvatarUpdated: (url: string) => void;
   onError: (msg: string) => void;
 }
 
 export function ProPersonalInfoCard({
   userProfile,
+  isLight = false,
   accessToken,
+  updateUserProfile,
   onAvatarUpdated,
   onError,
 }: ProPersonalInfoCardProps) {
@@ -223,52 +228,12 @@ export function ProPersonalInfoCard({
       <div className="border border-ona-border dark:border-[#18181B]"></div>
 
       {/* Contact & Security */}
-      <div className="rounded-ona-card border border-ona-border dark:border-[#333E4F] bg-ona-surface dark:bg-transparent overflow-hidden">
-        <div className="p-3.5 px-4">
-          <p className="text-[10px] font-bold text-ona-muted uppercase tracking-wider">
-            Contact & Security
-          </p>
-        </div>
-
-        <div className="flex items-center justify-between p-3.5 px-4">
-          <div>
-            <p className="text-[11px] text-ona-muted">Phone number</p>
-            <p className="text-xs font-semibold text-ona-ink mt-0.5">
-              {userProfile.phone || "+234 705 067 6207"}
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-brand hover:opacity-80 cursor-pointer">
-            Change
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between p-3.5 px-4">
-          <div>
-            <p className="text-[11px] text-ona-muted">Email</p>
-            <p className="text-xs font-semibold text-ona-ink mt-0.5">
-              {userProfile.email || "lionrepubliktv@gmail.com"}
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-brand hover:opacity-80 cursor-pointer">
-            Change
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between p-3.5 px-4">
-          <div>
-            <p className="text-[11px] text-ona-muted">Password</p>
-            <p className="text-xs font-semibold text-ona-ink mt-0.5">
-              ••••••••
-            </p>
-            <p className="text-[10px] text-ona-muted mt-0.5">
-              Last changed recently
-            </p>
-          </div>
-          <span className="text-xs font-semibold text-brand hover:opacity-80 cursor-pointer">
-            Change
-          </span>
-        </div>
-      </div>
+      <ContactSecurityCard
+        isLight={isLight}
+        userProfile={userProfile}
+        accessToken={accessToken}
+        updateUserProfile={updateUserProfile ?? (() => null)}
+      />
 
       <div className="border border-ona-border dark:border-[#18181B]"></div>
 

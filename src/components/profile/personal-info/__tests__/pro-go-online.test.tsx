@@ -41,4 +41,12 @@ describe("Go online on the Service Pro profile card", () => {
     await waitFor(() => expect(m.toastSuccess).toHaveBeenCalled());
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("renders interactive Change buttons for phone, email, and password", () => {
+    renderCard();
+    const changeButtons = screen.getAllByRole("button", { name: "Change" });
+    expect(changeButtons).toHaveLength(3);
+    fireEvent.click(changeButtons[0]!);
+    expect(screen.getAllByRole("button", { name: "Change" })).toHaveLength(2);
+  });
 });
