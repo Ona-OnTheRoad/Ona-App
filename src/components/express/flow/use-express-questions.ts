@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { getExpressGroup, type ExpressGroup } from "@/lib/express/groups";
 import {
   detectExpressTrade,
   getExpressScreen,
@@ -13,6 +14,7 @@ type Args = {
 
 /** Smart cascading question state: screen stack, answers, trade detection. */
 export function useExpressQuestions({ setStage, setError }: Args) {
+  const [group, setGroup] = useState<ExpressGroup>("vehicle");
   const [screenId, setScreenId] = useState("main");
   const [screenStack, setScreenStack] = useState<string[]>(["main"]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -21,12 +23,16 @@ export function useExpressQuestions({ setStage, setError }: Args) {
 
   const screen = getExpressScreen(screenId);
 
-  /** Reset the Q&A and enter the questions stage. */
-  const startQuestions = () => {
+  /** Reset the Q&A for a group and enter the questions stage. */
+  const startQuestions = (nextGroup: ExpressGroup = "vehicle") => {
+    const root = getExpressGroup(nextGroup).rootScreen;
+    setGroup(nextGroup);
     setStage("questions");
     setAnswers({});
-    setScreenId("main");
-    setScreenStack(["main"]);
+    setDraft("");
+    setDetectedTrade(null);
+    setScreenId(root);
+    setScreenStack([root]);
   };
 
   const pickOption = (optionId: string, label: string) => {
@@ -39,7 +45,7 @@ export function useExpressQuestions({ setStage, setError }: Args) {
     setError(null);
     const next = nextExpressStep(screenId, optionId, nextAnswers);
     if (next === "detect") {
-      setDetectedTrade(detectExpressTrade(nextAnswers));
+      setDetectedTrade(detectExpressTrade(nextAnswers, group));
       setStage("detected");
     } else {
       setScreenId(next);
@@ -56,7 +62,7 @@ export function useExpressQuestions({ setStage, setError }: Args) {
     };
     setAnswers(nextAnswers);
     setDraft("");
-    setDetectedTrade(detectExpressTrade(nextAnswers));
+    setDetectedTrade(detectExpressTrade(nextAnswers, group));
     setStage("detected");
   };
 
@@ -75,6 +81,7 @@ export function useExpressQuestions({ setStage, setError }: Args) {
   };
 
   return {
+    group,
     screen,
     answers,
     draft,

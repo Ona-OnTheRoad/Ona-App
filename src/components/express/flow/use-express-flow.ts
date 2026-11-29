@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { expressAssignedTitle, isExpressTrade } from "@/lib/express/pricing";
+import { getExpressGroup, type ExpressGroup } from "@/lib/express/groups";
 import { useApp } from "@/lib/store";
 import { useFeedbackToast } from "@/lib/use-feedback-toast";
 import type { Stage } from "./types";
@@ -29,6 +30,7 @@ export function useExpressFlow() {
   });
   const quoteState = useExpressQuote({
     answers: questions.answers,
+    group: questions.group,
     setStage,
     setError,
     setBusy,
@@ -44,7 +46,8 @@ export function useExpressFlow() {
     pickedLoc: quoteState.pickedLoc,
     urgency: quoteState.urgency,
     answers: questions.answers,
-    vehicleLabel: vehicles.vehicleLabel,
+    // Only vehicle bookings carry a vehicle; never leak a stale one.
+    vehicleLabel: questions.group === "vehicle" ? vehicles.vehicleLabel : "",
     bookingType: schedule.bookingType,
     scheduleIso: schedule.scheduleIso,
     detectedTrade: questions.detectedTrade,
@@ -62,6 +65,16 @@ export function useExpressFlow() {
   const quote = quoteState.quote;
   const detected = isExpressTrade(quote?.trade ?? "") ? quote!.trade : null;
 
+  /** Category card tap: vehicle group asks for the vehicle first, others go straight to questions. */
+  const pickGroup = (group: ExpressGroup) => {
+    setError(null);
+    if (getExpressGroup(group).needsVehicle) {
+      setStage("vehicle");
+      return;
+    }
+    questions.startQuestions(group);
+  };
+
   /** Header + bottom Back: step backwards through the flow, never jump pages. */
   const goBack = () => {
     setError(null);
@@ -73,7 +86,13 @@ export function useExpressFlow() {
         setStage("categories");
         break;
       case "questions": {
-        if (!questions.popQuestion()) setStage("vehicle");
+        if (!questions.popQuestion()) {
+          setStage(
+            getExpressGroup(questions.group).needsVehicle
+              ? "vehicle"
+              : "categories",
+          );
+        }
         break;
       }
       case "booking":
@@ -110,7 +129,9 @@ export function useExpressFlow() {
               ? "Confirming your payment…"
               : stage === "assigned" && detected
                 ? expressAssignedTitle(detected)
-                : "OgaMecho";
+                : stage === "vehicle"
+                  ? "OgaMecho"
+                  : getExpressGroup(questions.group).name;
 
   return {
     stage,
@@ -119,6 +140,7 @@ export function useExpressFlow() {
     setError,
     busy,
     goBack,
+    pickGroup,
     title,
     detected,
     questions,

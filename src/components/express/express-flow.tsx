@@ -54,13 +54,7 @@ export function ExpressFlow({ isLight }: { isLight: boolean }) {
         ) : null}
 
         {stage === "categories" ? (
-          <CategoriesView
-            theme={theme}
-            onPickVehicleGroup={() => {
-              setStage("vehicle");
-              setError(null);
-            }}
-          />
+          <CategoriesView theme={theme} onPickGroup={f.pickGroup} />
         ) : stage === "vehicle" ? (
           <VehicleView theme={theme} vehicles={vehicles} />
         ) : stage === "assigned" ? (

@@ -17,6 +17,7 @@
  */
 
 import type { ExpressTrade } from "@/lib/express/pricing";
+import { getExpressGroup, type ExpressGroup } from "@/lib/express/groups";
 
 export type ExpressOption = {
   id: string;
@@ -38,6 +39,20 @@ export interface ExpressScreen {
 /** Screen shown first deliberately broad. */
 export const EXPRESS_MAIN_QUESTION =
   "What is the main problem with your vehicle?";
+
+/** Options that all resolve to one trade (used by the non-vehicle groups). */
+function tradeOptions(
+  trade: ExpressTrade,
+  next: string,
+  items: Array<[id: string, label: string]>,
+): ExpressOption[] {
+  return items.map(([id, label]) => ({
+    id,
+    label,
+    next,
+    detect: { [trade]: 5 } as Partial<Record<ExpressTrade, number>>,
+  }));
+}
 
 export const EXPRESS_SCREENS: Record<string, ExpressScreen> = {
   main: {
@@ -816,6 +831,136 @@ export const EXPRESS_SCREENS: Record<string, ExpressScreen> = {
     kind: "text",
     placeholder: "e.g. It behaves strangely whenever it rains",
   },
+
+  // ── HOME & BUILDING ──────────────────────────────────────────────────────
+  home_main: {
+    id: "home_main",
+    question: "What do you need help with?",
+    kind: "choice",
+    options: [
+      {
+        id: "home-wood",
+        label: "Furniture, doors, wardrobes or woodwork",
+        next: "home_carpenter",
+      },
+      {
+        id: "home-water",
+        label: "Water, pipes, taps, toilet or pump",
+        next: "home_plumber",
+      },
+      {
+        id: "home-paint",
+        label: "Painting, walls, ceiling or damp",
+        next: "home_painter",
+      },
+    ],
+  },
+  home_carpenter: {
+    id: "home_carpenter",
+    question: "What do you need the carpenter to do?",
+    kind: "choice",
+    options: tradeOptions("carpenter", "home_details", [
+      ["new-furniture", "Build new furniture or fitted cabinets"],
+      ["repair-furniture", "Repair furniture or fix a broken item"],
+      ["doors-windows", "Doors, windows, frames or locks"],
+      ["ceiling-floor", "Wooden ceiling, roofing or flooring"],
+    ]),
+  },
+  home_plumber: {
+    id: "home_plumber",
+    question: "What is the plumbing problem?",
+    kind: "choice",
+    options: tradeOptions("plumber", "home_details", [
+      ["no-water", "No water or very low pressure"],
+      ["leak", "Leaking pipe, tap or tank"],
+      ["blocked", "Blocked toilet, sink or drainage"],
+      ["pump-borehole", "Water pump, tank or borehole"],
+      ["install", "New plumbing installation or fittings"],
+    ]),
+  },
+  home_painter: {
+    id: "home_painter",
+    question: "What needs painting or finishing?",
+    kind: "choice",
+    options: tradeOptions("painter", "home_details", [
+      ["interior", "Interior walls or rooms"],
+      ["exterior", "Exterior walls, fence or gate"],
+      ["ceiling-damp", "Ceiling, POP or damp stains"],
+      ["wood-metal", "Wood or metal finishing"],
+    ]),
+  },
+  home_details: {
+    id: "home_details",
+    question: "Briefly describe the job (size, location, what is wrong).",
+    kind: "text",
+    placeholder: "e.g. Two-bedroom flat, kitchen tap leaking since morning",
+  },
+
+  // ── POWER ────────────────────────────────────────────────────────────────
+  power_main: {
+    id: "power_main",
+    question: "What do you need help with?",
+    kind: "choice",
+    options: [
+      {
+        id: "power-solar",
+        label: "Solar panels, inverter or batteries",
+        next: "power_solar",
+      },
+      {
+        id: "power-generator",
+        label: "Generator",
+        next: "power_generator",
+      },
+    ],
+  },
+  power_solar: {
+    id: "power_solar",
+    question: "What do you need for your solar system?",
+    kind: "choice",
+    options: tradeOptions("solar", "power_details", [
+      ["new-install", "New solar or inverter installation"],
+      ["not-charging", "System not charging or no power output"],
+      ["battery-panel", "Replace a battery or panel"],
+      ["inverter-fault", "Inverter beeping, tripping or showing a fault"],
+    ]),
+  },
+  power_generator: {
+    id: "power_generator",
+    question: "What is the generator doing?",
+    kind: "choice",
+    options: tradeOptions("generator", "power_details", [
+      ["wont-start", "It won't start"],
+      ["no-output", "Runs but no power, or keeps tripping"],
+      ["servicing", "Servicing or maintenance"],
+      ["noise-leak", "Loud noise, smoke or a fuel / oil leak"],
+    ]),
+  },
+  power_details: {
+    id: "power_details",
+    question: "Briefly describe the job (size of system, what is wrong).",
+    kind: "text",
+    placeholder: "e.g. 5kVA inverter beeps and shuts down at night",
+  },
+
+  // ── PERSONAL ─────────────────────────────────────────────────────────────
+  personal_main: {
+    id: "personal_main",
+    question: "What do you need from the fashion designer?",
+    kind: "choice",
+    options: tradeOptions("fashion", "personal_details", [
+      ["new-outfit", "A new outfit made for me"],
+      ["alteration", "Alteration or fitting"],
+      ["repair", "Repair or mending"],
+      ["bulk", "Uniforms or a bulk order"],
+    ]),
+  },
+  personal_details: {
+    id: "personal_details",
+    question: "Briefly describe what you need (garment, quantity, deadline).",
+    kind: "text",
+    placeholder: "e.g. Two agbada sets for a wedding in three weeks",
+  },
 };
 
 const DETECT_PRIORITY: ExpressTrade[] = [
@@ -827,6 +972,12 @@ const DETECT_PRIORITY: ExpressTrade[] = [
   "electrical",
   "diagnostics",
   "mechanic",
+  "carpenter",
+  "plumber",
+  "painter",
+  "solar",
+  "generator",
+  "fashion",
 ];
 
 export function getExpressScreen(id: string): ExpressScreen | undefined {
@@ -851,11 +1002,13 @@ export function nextExpressStep(
 /**
  * Resolve the best-matching trade from all answered screens. Score-based:
  * each chosen option adds its weights; the strongest trade wins, with a
- * fixed priority breaking exact ties. Unmatched input resolves to Scan
- * an uncertain vehicle always deserves a proper diagnostic first.
+ * fixed priority breaking exact ties. Unmatched input resolves to the group's
+ * fallback (Scan for vehicles: an uncertain vehicle always deserves a proper
+ * diagnostic first).
  */
 export function detectExpressTrade(
-  answers: Record<string, string>
+  answers: Record<string, string>,
+  group: ExpressGroup = "vehicle",
 ): ExpressTrade {
   const scores = new Map<ExpressTrade, number>();
   for (const screen of Object.values(EXPRESS_SCREENS)) {
@@ -880,7 +1033,7 @@ export function detectExpressTrade(
       bestScore = score;
     }
   }
-  return best ?? "diagnostics";
+  return best ?? getExpressGroup(group).fallbackTrade;
 }
 
 /** Human-readable Q&A transcript attached to the job description. */

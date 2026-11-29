@@ -1,11 +1,13 @@
 import { useState } from "react";
 import type { PickedLocation } from "@/components/map/location-picker-map";
+import type { ExpressGroup } from "@/lib/express/groups";
 import { detectExpressTrade } from "@/lib/express/question-engine";
 import { useApp } from "@/lib/store";
 import type { Quote, Stage } from "./types";
 
 type Args = {
   answers: Record<string, string>;
+  group: ExpressGroup;
   setStage: (s: Stage) => void;
   setError: (e: string | null) => void;
   setBusy: (b: boolean) => void;
@@ -25,6 +27,7 @@ async function postQuote(body: Record<string, unknown>): Promise<Quote> {
 /** Location pick, server price quote and urgency selection. */
 export function useExpressQuote({
   answers,
+  group,
   setStage,
   setError,
   setBusy,
@@ -52,7 +55,7 @@ export function useExpressQuote({
       setError("Confirm your location first.");
       return;
     }
-    const trade = detectExpressTrade(answers);
+    const trade = detectExpressTrade(answers, group);
     setBusy(true);
     try {
       setQuote(await postQuote({ trade, lat: coords.lat, lng: coords.lng }));

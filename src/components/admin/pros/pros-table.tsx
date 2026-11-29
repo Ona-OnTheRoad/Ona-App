@@ -14,6 +14,7 @@ export type ProItem = {
   trade: string;
   status: string;
   verified: boolean;
+  inExpressPool?: boolean;
 };
 
 interface ProsTableProps {
@@ -25,6 +26,10 @@ interface ProsTableProps {
   currentPage: number;
   totalPages: number;
   onPageChange: (page: number) => void;
+  /** Add / remove a pro from the Ona Express pool. */
+  onToggleExpress?: (id: string, next: boolean) => void;
+  /** Pro whose Express toggle is saving right now. */
+  togglingId?: string | null;
 }
 
 export function ProsTable({
@@ -36,6 +41,8 @@ export function ProsTable({
   currentPage,
   totalPages,
   onPageChange,
+  onToggleExpress,
+  togglingId,
 }: ProsTableProps) {
   return (
     <div className="w-full bg-white dark:bg-[#0b0b0e] border border-gray-200 dark:border-[#27272a] rounded-2xl shadow-xs overflow-hidden min-h-[480px] flex flex-col">
@@ -81,18 +88,19 @@ export function ProsTable({
         </div>
       ) : !failure && pros.length > 0 ? (
         <div className="flex-1 overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[760px] border-collapse">
+          <table className="w-full text-left text-xs min-w-[860px] border-collapse">
             <thead className="bg-[#f3f4f6] dark:bg-[#18171c] border-y border-gray-200 dark:border-[#27272a]">
               <tr className="text-gray-900 dark:text-gray-200 text-xs font-semibold select-none">
-                <th className="py-3 pl-6 pr-4 font-semibold w-[26%]">
+                <th className="py-3 pl-6 pr-4 font-semibold w-[22%]">
                   Name/ Email
                 </th>
-                <th className="py-3 px-4 font-semibold w-[18%]">Contact</th>
-                <th className="py-3 px-4 font-semibold w-[18%]">Location</th>
-                <th className="py-3 px-4 font-semibold w-[16%]">Trade</th>
-                <th className="py-3 px-4 font-semibold w-[12%]">Status</th>
-                <th className="py-3 pl-4 pr-6 font-semibold w-[10%]">
-                  Verified
+                <th className="py-3 px-4 font-semibold w-[16%]">Contact</th>
+                <th className="py-3 px-4 font-semibold w-[16%]">Location</th>
+                <th className="py-3 px-4 font-semibold w-[13%]">Trade</th>
+                <th className="py-3 px-4 font-semibold w-[10%]">Status</th>
+                <th className="py-3 px-4 font-semibold w-[9%]">Verified</th>
+                <th className="py-3 pl-4 pr-6 font-semibold w-[14%]">
+                  Ona Express
                 </th>
               </tr>
             </thead>
@@ -122,8 +130,43 @@ export function ProsTable({
                   <td className="py-3.5 px-4 text-gray-800 dark:text-gray-200 capitalize text-xs">
                     {p.status || "—"}
                   </td>
-                  <td className="py-3.5 pl-4 pr-6 text-gray-800 dark:text-gray-200 text-xs font-medium">
+                  <td className="py-3.5 px-4 text-gray-800 dark:text-gray-200 text-xs font-medium">
                     {p.verified ? "Yes" : "No"}
+                  </td>
+                  <td className="py-3.5 pl-4 pr-6">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(p.inExpressPool)}
+                      aria-label={`Ona Express for ${p.full_name || "this pro"}`}
+                      title={
+                        p.status.toLowerCase() === "approved"
+                          ? "Directly assignable on Ona Express (must also be online and offer the trade)"
+                          : "Only approved pros can join Ona Express"
+                      }
+                      disabled={
+                        !onToggleExpress ||
+                        togglingId === p.id ||
+                        (!p.inExpressPool &&
+                          p.status.toLowerCase() !== "approved")
+                      }
+                      onClick={() =>
+                        onToggleExpress?.(p.id, !p.inExpressPool)
+                      }
+                      className={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                        p.inExpressPool
+                          ? "bg-ona-brand-btn"
+                          : "bg-gray-300 dark:bg-zinc-700",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform",
+                          p.inExpressPool ? "translate-x-4.5" : "translate-x-0.5",
+                        )}
+                      />
+                    </button>
                   </td>
                 </tr>
               ))}
