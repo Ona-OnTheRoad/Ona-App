@@ -1261,6 +1261,12 @@ export async function processDuePayoutRetries(limit = 25): Promise<{
 
   for (const esc of due) {
     ids.push(esc.requestId);
+    // A payout waiting on settlement must not go out while the customer has an
+    // open dispute or appeal on the job: the decision may send the money back.
+    if (await isJobHeldForDispute(esc.requestId)) {
+      stillPending++;
+      continue;
+    }
     // force: false enforce full 10‑min spacing; admin uses force_release separately
     const result = await attemptProPayout({
       jobId: esc.requestId,
@@ -1297,6 +1303,24 @@ export async function processDuePayoutRetries(limit = 25): Promise<{
     failed,
     ids,
   };
+}
+
+/** True while the job has an unresolved dispute or appeal (money must stay held). */
+export async function isJobHeldForDispute(requestId: string): Promise<boolean> {
+  if (!isSupabaseAdminConfigured()) return false;
+  try {
+    const sb = createServiceSupabase();
+    const { data } = await sb
+      .from("service_requests")
+      .select("status")
+      .eq("id", requestId)
+      .maybeSingle();
+    const status = String(data?.status ?? "");
+    return status === "disputed" || status === "under_appeal";
+  } catch {
+    // Fail safe: if we cannot tell, do not move money this round.
+    return true;
+  }
 }
 
 async function listPendingSettlementDue(

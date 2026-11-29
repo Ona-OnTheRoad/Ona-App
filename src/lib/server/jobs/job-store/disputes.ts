@@ -97,13 +97,16 @@ export async function resolveDispute(input: {
     status: "resolved" as const,
   };
 
-  // Adjust payout for split
-  if (resolveOutcome === "split" && job.amountMinor) {
-    const proPart = Math.round((job.amountMinor * proPercent) / 100);
+  // Split: write the plan onto the escrow ledger BEFORE any money moves, so the
+  // payout pays the pro's share and the customer's share is refunded.
+  if (resolveOutcome === "split") {
+    const { prepareDisputeSplit } = await import("./dispute-split");
+    const prepared = await prepareDisputeSplit(job, proPercent);
+    if ("error" in prepared) return { error: prepared.error };
     job = {
       ...job,
-      proPayoutMinor: proPart,
-      platformFeeMinor: job.amountMinor - proPart, // simplified: rest stays platform for mock
+      proPayoutMinor: prepared.plan.proPayoutMinor,
+      platformFeeMinor: prepared.plan.platformFeeMinor,
     };
   }
 
@@ -232,12 +235,14 @@ export async function resolveAppeal(input: {
   const appeal = dispute.appeal!;
 
   let job: JobRecord = loaded;
-  if (resolveOutcome === "split" && job.amountMinor) {
-    const proPart = Math.round((job.amountMinor * proPercent) / 100);
+  if (resolveOutcome === "split") {
+    const { prepareDisputeSplit } = await import("./dispute-split");
+    const prepared = await prepareDisputeSplit(job, proPercent);
+    if ("error" in prepared) return { error: prepared.error };
     job = {
       ...job,
-      proPayoutMinor: proPart,
-      platformFeeMinor: job.amountMinor - proPart,
+      proPayoutMinor: prepared.plan.proPayoutMinor,
+      platformFeeMinor: prepared.plan.platformFeeMinor,
     };
   }
 
