@@ -17,6 +17,9 @@ type Props = {
   lockMinutes: string;
   onRetry: () => void;
   onClose: () => void;
+  /** The NIN must be fixed first: replace "Try again" with a Tier 2 action. */
+  ninIssue?: boolean;
+  onFixNin?: () => void;
 };
 
 export function FaceLivenessView({
@@ -32,6 +35,8 @@ export function FaceLivenessView({
   lockMinutes,
   onRetry,
   onClose,
+  ninIssue = false,
+  onFixNin,
 }: Props) {
   const ink = isLight ? "text-slate-900" : "text-white";
   const muted = isLight ? "text-slate-600" : "text-white/60";
@@ -169,7 +174,16 @@ export function FaceLivenessView({
             Cancel
           </button>
         )}
-        {phase === "fail" && (
+        {phase === "fail" && ninIssue && onFixNin && (
+          <button
+            type="button"
+            onClick={onFixNin}
+            className="inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-md border-0 bg-[#FF6B35] text-[12px] font-bold text-white"
+          >
+            Check NIN
+          </button>
+        )}
+        {phase === "fail" && !(ninIssue && onFixNin) && (
           <button
             type="button"
             onClick={onRetry}

@@ -289,11 +289,37 @@ Change:
 
 Code: R1–R5 pass in the [JSON guide](review-guides/face-verify-provider-diagnostics.json). The 8 new tests fail on the pre-change source. Full local run: 3,193 tests pass. The only failure, in the test run and in the typecheck, is `shop-sql.pglite.test.ts`, because `@electric-sql/pglite` is missing locally. Lint is clean on the touched paths. Remaining code: commit, CI, independent review. Optional follow-ups: do not count provider or configuration refusals against the attempt budget; report the face-check configuration in `/api/health`.
 
+External:
+- H1 done: dev Prembly settings corrected and dev redeployed; the variable name is still to be recorded.
+- H2 done: owner passed Tier 3 on dev after a Tier 1 reset and a NIN re-submit.
+- H3 pending: production Prembly variables match dev.
+- H4 done: the 2026-11-29 14:44 UTC audit rows showed `httpStatus` 200 and `providerMessage` "Record not found".
+
+Root cause (live): the affected accounts' NINs had Tier 2 lookups rejected by Prembly (`01`), yet Tier 2 was approved. The Tier 3 NIN + face call then could only answer "Record not found". Follow-up: [face-verify-nin-confirmed-gate](#face-verify-nin-confirmed-gate-2026-11-29).
+
+## Face verify NIN-confirmed gate (2026-11-29)
+
+Approved scope: [review guide](review-guides/face-verify-nin-confirmed-gate.md). Care's choice: block, with an override.
+
+Change:
+- Tier 3 is refused with 422 `nin_unconfirmed` when the account's latest NIN lookup (Pro or customer side) is `rejected`. The NIN checks now run before the attempt budget and Prembly, so they never use an attempt.
+- A 2xx Prembly "Record not found" with no face result is `nin_not_found`, with Tier 2 copy, instead of `liveness_failed`.
+- The face screen offers "Check NIN" (to `/verify/tier-2`) instead of "Try again", and adds no local attempt.
+- All three Care Tier 2 approval paths return 409 `nin_lookup_rejected` on a rejected lookup, unless `overrideLookup` comes with a reason. The reason is sanitized and logged.
+- The Pro and customer review tabs prompt Care for that reason and re-send.
+
+Code: R1–R5 pass in the [JSON guide](review-guides/face-verify-nin-confirmed-gate.json).
+- The 21 new route and behaviour tests fail on the pre-change source and pass after.
+- Full local run: 3,233 tests pass. The only failing file is `shop-sql.pglite.test.ts`, because `@electric-sql/pglite` is missing locally.
+- Lint has 0 errors on the touched paths; its 2 warnings already exist on `dev`.
+- The hook, view and review-tab wiring is covered by typecheck and review, with no render tests.
+- Remaining code: commit, CI, independent review.
+- Follow-ups: a Care badge for lookup status; a dual-role Tier 2 reset in Care; stop BVN/other IDs landing in `nin_encrypted`, and encrypt it; optionally refund the attempt for `nin_not_found`.
+
 External, all pending:
-- H1: set the missing variable on Vercel dev and redeploy.
-- H2: phone smoke test passes on dev.o-n-a.io.
-- H3: production Prembly variables match dev.
-- H4: a real failure shows `httpStatus` and `providerMessage` in the audit.
+- H1: a rejected-NIN Pro gets the NIN message on dev without using an attempt.
+- H2: Care cannot approve a rejected lookup without an override and reason.
+- H3: list and reset existing approved Pros whose lookup was rejected, on dev and production. Known on dev: `dcd2cf21…`, plus stephe's account if re-approved.
 
 ## Admin shop catalog create UI (2026-11-28)
 

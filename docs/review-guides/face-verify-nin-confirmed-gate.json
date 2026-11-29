@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "id": "face-verify-nin-confirmed-gate",
+  "title": "Tier 3 NIN-confirmed gate and Tier 2 approval lookup check",
+  "plan": "docs/review-guides/face-verify-nin-confirmed-gate.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "R1",
+      "stage": "code",
+      "expectation": "In nin_face mode, POST /api/liveness/verify reads the effective NIN lookup: the latest checkedAt of gov_id_meta.idLookup.nin across the Pro and motorist rows. If its status is 'rejected', it returns 422 nin_unconfirmed with copy telling the Pro to check and re-submit their NIN. This happens before guardLivenessAttempt and before any Prembly call; the existing nin_required check also moves ahead of the budget. Missing, unavailable, format_only and verified lookups continue as today. liveness mode is unaffected.",
+      "verification": "route.test.ts: rejected → 422 nin_unconfirmed, with no rateLimit call, no face call and no flag write. Missing, unavailable and verified still reach the face call. A newer verified motorist lookup overrides an older rejected Pro lookup, and the reverse blocks. liveness mode ignores the lookup. nin_required does not call the limiter.",
+      "status": "pass",
+      "evidence": [
+        "code: route.test.ts 'NIN must be confirmed' block. A rejected lookup gives 422 nin_unconfirmed with no rateLimit, face or audit call and no flag write. Missing, unavailable, format_only and verified lookups each reach the face call. A newer verified customer lookup beats an older rejected Pro one, and a newer rejected customer lookup blocks. liveness mode ignores the lookup. nin_required no longer calls the limiter. Helper: nin-lookup-state.test.ts (readNinLookup, effectiveNinLookup, loadNinLookup)."
+      ]
+    },
+    {
+      "id": "R2",
+      "stage": "code",
+      "expectation": "A provider refusal with no face_data whose provider text matches 'record not found' / 'not found' is classed nin_not_found, not provider_reject. The route returns 422 with error code nin_not_found and NIN copy with no lighting advice. Audit reason is nin_not_found. Other provider_reject cases are unchanged.",
+      "verification": "face-check.test.ts: a 200 + response_code 01 + 'Record not found' body gives nin_not_found; an unrelated 01 still gives provider_reject. route.test.ts: error code and copy.",
+      "status": "pass",
+      "evidence": [
+        "code: face-check.test.ts. A 2xx response_code 01 'Record not found' with no face_data gives nin_not_found. An HTTP 404 'Not found.' and a 01 'Insufficient wallet balance' stay provider_reject. The match is narrower than planned: '(record|nin|data) not found' or 'no record' on a 2xx only, so a wrong endpoint's 404 is never read as a bad NIN. route.test.ts: error code nin_not_found, Tier 2 copy, audit reason nin_not_found."
+      ]
+    },
+    {
+      "id": "R3",
+      "stage": "code",
+      "expectation": "On nin_unconfirmed or nin_not_found, the client shows the server message with a way back to Tier 2 instead of 'Try again', and does not add a local attempt (no 'Attempt N of 6'). liveness_failed behaviour is unchanged.",
+      "verification": "submit-selfie test: countsAsFail false for both codes, with an action hint. A hook or view test shows the Tier 2 action and no attempt increment.",
+      "status": "pass",
+      "evidence": [
+        "code: submit-selfie.test.ts. nin_required, nin_unconfirmed and nin_not_found give ninIssue true and countsAsFail false; liveness_failed is unchanged. The hook stops the camera and sets ninIssue without recordLivenessFail. The view shows 'Check NIN' (default /verify/tier-2) in place of 'Try again'. The hook and view wiring is covered by typecheck and review only; no render test."
+      ]
+    },
+    {
+      "id": "R4",
+      "stage": "code",
+      "expectation": "Care Tier 2 approval (pro_t2_approve, customer approve/approve_t2, admin/verification approve) refuses with 409 nin_lookup_rejected when the NIN lookup status is 'rejected'. With overrideLookup: true and a non-empty reason it proceeds, and the override and reason are recorded in the admin action log. Approval with a verified, unavailable, format_only or missing lookup is unchanged. The Care Pro and customer review tabs prompt for a reason on nin_lookup_rejected and re-send with overrideLookup; cancelling sends nothing.",
+      "verification": "Route tests for each approval path: rejected → 409 with nothing written; rejected + override + reason → approved and logged; override without a reason → 400; verified → approved as before. Review tab handler test or a source assertion for the prompt and re-send.",
+      "status": "pass",
+      "evidence": [
+        "code: t2-approve.test.ts (pro-review) and verification/__tests__/t2-lookup-gate.test.ts (admin/verification customer and Pro, customer-review approve_t2). For each: rejected gives 409 with no write and no log; an override without a reason gives 400; an override with a reason gives 200 and logs nin_lookup_override plus the sanitized reason; no rejected lookup gives an unchanged approval with no override logged. lookup-override.test.ts covers the Care prompt helper. The review-tab re-send wiring is covered by typecheck and review only."
+      ]
+    },
+    {
+      "id": "R5",
+      "stage": "code",
+      "expectation": "No new response body, audit field or log line contains the NIN or the selfie.",
+      "verification": "Serialization assertions in the R1, R2 and R4 tests.",
+      "status": "pass",
+      "evidence": [
+        "code: the nin_unconfirmed body has no NIN (route.test.ts); approval logs never contain the raw NIN (t2-lookup-gate.test.ts); customer-review logs the sanitized override reason in place of the raw reason. Existing PR #135 assertions still pass."
+      ]
+    },
+    {
+      "id": "H1",
+      "stage": "external",
+      "expectation": "On dev, a Pro whose NIN lookup is rejected opening Tier 3 gets the NIN message on submit. Neither the server nor the client counts an attempt, and no Prembly face call is made.",
+      "verification": "Phone smoke test plus an audit query (no new pro.liveness.failed row with a provider code).",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H2",
+      "stage": "external",
+      "expectation": "On dev, Care cannot approve Tier 2 for a rejected lookup without an override and reason; an override is logged.",
+      "verification": "Care action on a test account plus an admin log query.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H3",
+      "stage": "external",
+      "expectation": "Existing Pros with an approved Tier 2 but a rejected NIN lookup are listed and reset by Care, on dev and production.",
+      "verification": "A query listing them; Care confirms each.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Commit R1–R5. Local gates (2026-11-29): the 21 new route and behaviour tests fail on the pre-change source (separate worktree) and pass after; full run 3,233 tests passed. The only failing file is shop-sql.pglite.test.ts, because @electric-sql/pglite is missing locally; typecheck is clean apart from it; lint has 0 errors on the touched paths, and its 2 warnings already exist on dev. CI must pass on the commit.",
+      "Independent review against the implementation commit.",
+      "Follow-up: Care UI badge for id_lookup status.",
+      "Follow-up: dual-role Tier 2 reset in Care (both tables, past the sticky-approval triggers).",
+      "Follow-up: stop saving BVN or other IDs into nin_encrypted, and encrypt it.",
+      "Optional: refund the attempt budget for nin_not_found."
+    ],
+    "external": [
+      "H1–H3.",
+      "Production Prembly variables match dev (from face-verify-provider-diagnostics H3)."
+    ]
+  }
+}

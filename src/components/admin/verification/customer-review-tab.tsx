@@ -5,6 +5,7 @@ import { Loader2, RefreshCw, CheckCircle2, XCircle, ExternalLink, ShieldCheck } 
 import { cn } from "@/lib/utils";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { useAdminGate } from "@/components/admin/use-admin-gate";
+import { askLookupOverride } from "./lookup-override";
 
 interface CustomerQueueRow {
   user_id: string;
@@ -76,11 +77,18 @@ export function CustomerReviewTab({
     setActingId(userId);
     try {
       const reason = action === "reject" ? "Document unreadable or invalid" : undefined;
-      const res = await api<{ ok: boolean; message?: string }>("/api/admin/customer-review", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, userId, reason }),
-      });
+      const send = (extra: Record<string, unknown> = {}) =>
+        api<{ ok: boolean; message?: string }>("/api/admin/customer-review", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action, userId, reason, ...extra }),
+        });
+      let res = await send();
+      if (!res.ok && res.code === "nin_lookup_rejected") {
+        const override = askLookupOverride(res.message);
+        if (!override) return;
+        res = await send(override);
+      }
       if (res.ok) {
         toastSuccess(`Customer identity ${action === "approve" ? "approved" : "rejected"} successfully.`);
         await load();

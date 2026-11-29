@@ -6,6 +6,7 @@ import {
 } from "@/lib/server/admin-auth";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { bvnOnFile } from "@/lib/server/identity/bvn-on-file";
+import { checkNinLookupForApproval } from "@/lib/server/identity/nin-lookup-state";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 
@@ -267,6 +268,12 @@ export async function GET() {
   }
 }
 
+function overrideLog(override: { reason: string } | null): Record<string, unknown> {
+  return override
+    ? { nin_lookup_override: true, nin_lookup_override_reason: override.reason }
+    : {};
+}
+
 const patchSchema = z.object({
   userId: z.string().uuid(),
   subject: z.enum(["customer", "repair_pro"]),
@@ -282,6 +289,9 @@ const patchSchema = z.object({
   visibilityTier: z
     .union([z.literal(2), z.literal(3), z.literal(4)])
     .optional(),
+  /** Care approves T2 although Prembly rejected the NIN lookup (needs reason). */
+  overrideLookup: z.boolean().optional(),
+  reason: z.string().max(500).optional(),
 });
 
 export async function PATCH(req: Request) {
@@ -296,12 +306,18 @@ export async function PATCH(req: Request) {
       return apiFail("Invalid verification action body", 400);
     }
 
-    const { userId, subject, action, visibilityTier } = parsed.data;
+    const { userId, subject, action, visibilityTier, overrideLookup, reason } =
+      parsed.data;
     const supabase = createServiceSupabase();
     const now = new Date().toISOString();
 
     if (subject === "customer") {
       if (action === "customer_t2_approve") {
+        const lookupCheck = await checkNinLookupForApproval(supabase, userId, {
+          overrideLookup,
+          reason,
+        });
+        if (!lookupCheck.ok) return lookupCheck.response;
         const { data: current } = await supabase
           .from("motorist_profiles")
           .select("bvn_verified, bvn_encrypted, bvn_last4, bank_id_number, gov_id_meta")
@@ -339,7 +355,12 @@ export async function PATCH(req: Request) {
           reviewedBy: session.userId,
           now,
         });
-        await logAdminAction(session.userId, "customer_t2_approve", userId, {});
+        await logAdminAction(
+          session.userId,
+          "customer_t2_approve",
+          userId,
+          overrideLog(lookupCheck.override),
+        );
         return apiOk({
           subject,
           action,
@@ -384,6 +405,11 @@ export async function PATCH(req: Request) {
 
     if (action === "pro_t2_approve") {
       const now = new Date().toISOString();
+      const lookupCheck = await checkNinLookupForApproval(supabase, userId, {
+        overrideLookup,
+        reason,
+      });
+      if (!lookupCheck.ok) return lookupCheck.response;
       const { data: current } = await supabase
         .from("repair_pro_profiles")
         .select("bvn_verified, bvn_encrypted, bvn_last4, gov_id_meta")
@@ -411,7 +437,12 @@ export async function PATCH(req: Request) {
         reviewedBy: session.userId,
         now,
       });
-      await logAdminAction(session.userId, "pro_t2_approve", userId, {});
+      await logAdminAction(
+        session.userId,
+        "pro_t2_approve",
+        userId,
+        overrideLog(lookupCheck.override),
+      );
       return apiOk({
         subject,
         action,

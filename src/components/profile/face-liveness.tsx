@@ -9,6 +9,7 @@
  * sent to /api/liveness/verify and success waits for the server's verdict.
  */
 
+import { useRouter } from "next/navigation";
 import { FaceLivenessView } from "./face-liveness/face-liveness-view";
 import { useFaceLiveness } from "./face-liveness/use-face-liveness";
 
@@ -19,6 +20,7 @@ export function FaceLiveness({
   userKey = "guest",
   userId,
   serverVerify = false,
+  onFixNin,
 }: {
   isLight: boolean;
   onPassed: () => void;
@@ -29,7 +31,10 @@ export function FaceLiveness({
   userId?: string;
   /** Tier 3: require a server provider pass before `onPassed` */
   serverVerify?: boolean;
+  /** NIN missing/unconfirmed; defaults to opening Tier 2 */
+  onFixNin?: () => void;
 }) {
+  const router = useRouter();
   const live = useFaceLiveness({
     onPassed,
     onCancel,
@@ -52,6 +57,8 @@ export function FaceLiveness({
       lockMinutes={live.lockMinutes}
       onRetry={live.onRetry}
       onClose={live.cancelAndClose}
+      ninIssue={live.ninIssue}
+      onFixNin={onFixNin ?? (() => router.push("/verify/tier-2"))}
     />
   );
 }

@@ -27,8 +27,23 @@ export type SubmitResult =
   /**
    * `countsAsFail`: the provider said no (counts toward the local lockout).
    * `retryAfterSec`: the server's attempt budget is spent (429 Retry-After).
+   * `ninIssue`: the NIN on file is missing or unconfirmed; a retry cannot
+   * pass until it is fixed in Tier 2 (never counts as a face attempt).
    */
-  | { ok: false; message: string; countsAsFail: boolean; retryAfterSec?: number };
+  | {
+      ok: false;
+      message: string;
+      countsAsFail: boolean;
+      retryAfterSec?: number;
+      ninIssue?: boolean;
+    };
+
+/** Server error codes that mean "fix your NIN", not "try your face again". */
+export const NIN_ISSUE_CODES: ReadonlySet<string> = new Set([
+  "nin_required",
+  "nin_unconfirmed",
+  "nin_not_found",
+]);
 
 export async function submitLivenessSelfie(body: {
   userId: string;
@@ -58,6 +73,7 @@ export async function submitLivenessSelfie(body: {
         json.error?.message ||
         "Face verification did not complete. Please try again.",
       countsAsFail: json.error?.code === "liveness_failed",
+      ninIssue: NIN_ISSUE_CODES.has(json.error?.code ?? ""),
     };
   } catch {
     return {

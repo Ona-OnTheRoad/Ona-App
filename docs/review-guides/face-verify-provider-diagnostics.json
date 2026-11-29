@@ -60,16 +60,20 @@
       "stage": "external",
       "expectation": "The missing Prembly variable is set on the Vercel dev environment and dev is redeployed.",
       "verification": "Owner confirms in the Vercel settings and the deployment list.",
-      "status": "pending",
-      "evidence": []
+      "status": "pass",
+      "evidence": [
+        "live (owner, 2026-11-29): the Vercel dev Prembly settings were corrected and dev redeployed. The variable name is not yet recorded."
+      ]
     },
     {
       "id": "H2",
       "stage": "external",
       "expectation": "A real Pro with a verified NIN passes Tier 3 on dev.o-n-a.io from a phone, and a pro.liveness.passed audit row with provider prembly appears.",
       "verification": "Phone smoke test plus an audit query.",
-      "status": "pending",
-      "evidence": []
+      "status": "pass",
+      "evidence": [
+        "live (owner, 2026-11-29): after a Tier 1 reset and a NIN re-submit, the owner's Pro account passed Tier 3 from a phone on dev.o-n-a.io."
+      ]
     },
     {
       "id": "H3",
@@ -84,8 +88,10 @@
       "stage": "external",
       "expectation": "After deploy, one deliberate failure produces an audit row with httpStatus and a readable, sanitized providerMessage.",
       "verification": "An audit query after a failed attempt on dev.",
-      "status": "pending",
-      "evidence": []
+      "status": "pass",
+      "evidence": [
+        "live (2026-11-29 14:44 UTC): dev audit rows carried httpStatus 200 and providerMessage 'Record not found'. This is what identified the rejected-NIN cause."
+      ]
     }
   ],
   "remainingWork": {
@@ -96,10 +102,8 @@
       "Optional follow-up: report the Prembly face-check configuration in /api/health."
     ],
     "external": [
-      "H1: set the missing Prembly variable on Vercel dev and redeploy.",
-      "H2: phone smoke test on dev.o-n-a.io.",
-      "H3: check the production Prembly variables.",
-      "H4: confirm the new audit fields on a real failure."
+      "H3: production Prembly variables match dev.",
+      "Record the name of the variable that was missing on Vercel dev."
     ]
   }
 }

@@ -113,11 +113,31 @@ describe("verifyFaceWithPrembly", () => {
       ok: false,
       code: "01",
       httpStatus: 200,
-      reason: "provider_reject",
+      reason: "nin_not_found",
       confidence: null,
       providerMessage: "Record not found for [redacted]",
     });
     expect(JSON.stringify(r)).not.toContain(NIN);
+  });
+
+  it("classes a 2xx 'Record not found' with no face result as nin_not_found", async () => {
+    reply(200, { status: false, response_code: "01", detail: "Record not found" });
+    expect(await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN })).toMatchObject({
+      ok: false,
+      reason: "nin_not_found",
+    });
+  });
+
+  it("keeps an HTTP 404 'Not found' (wrong endpoint) and other 01s as provider_reject", async () => {
+    reply(404, { detail: "Not found." });
+    expect(await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN })).toMatchObject({
+      reason: "provider_reject",
+      httpStatus: 404,
+    });
+    reply(200, { status: false, response_code: "01", detail: "Insufficient wallet balance" });
+    expect(await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN })).toMatchObject({
+      reason: "provider_reject",
+    });
   });
 
   it("records the HTTP status of a non-JSON refusal and no provider text", async () => {
@@ -223,6 +243,13 @@ describe("face payload helpers", () => {
     expect(userMessageForFaceFail("match_failed")).toMatch(/NIN photo/i);
     expect(userMessageForFaceFail("capture_quality")).toMatch(/good light/i);
     expect(userMessageForFaceFail("low_confidence")).toMatch(/Hold still/i);
+  });
+
+  it("userMessageForFaceFail sends a nin_not_found back to Tier 2 without capture advice", () => {
+    const msg = userMessageForFaceFail("nin_not_found");
+    expect(msg).toMatch(/NIN/);
+    expect(msg).toMatch(/Tier 2/);
+    expect(msg).not.toMatch(/light|camera/i);
   });
 
   it("userMessageForFaceFail gives no capture advice for a provider refusal", () => {
