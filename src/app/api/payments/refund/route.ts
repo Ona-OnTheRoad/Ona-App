@@ -1,12 +1,10 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { requireUser } from "@/lib/server/auth-utils";
-import {
-  getEscrowByRequest,
-  updateEscrow,
-} from "@/lib/server/payments/escrow-store";
-import { attemptFlutterwaveRefund } from "@/lib/server/payments/providers";
+import { getEscrowByRequest } from "@/lib/server/payments/escrow-store";
+import { refundJobEscrowPayment } from "@/lib/server/payments/job-refund";
 import { loadMotoristBankDetails } from "@/lib/server/payments/bank-lookup";
+import { getJob } from "@/lib/server/jobs/job-store/reads";
 import { serverLogger } from "@/lib/server/structured-logger";
 
 export const runtime = "nodejs";
@@ -14,21 +12,24 @@ export const dynamic = "force-dynamic";
 
 const bodySchema = z.object({
   requestId: z.string().min(1),
-  reason: z.string().optional(),
-  /** Only full refund before job start (held, not released) */
-  userId: z.string().min(1),
+  reason: z.string().max(300).optional(),
 });
 
+/** Job states in which the customer's money must go back (the job will not happen). */
+const REFUNDABLE_JOB_STATUSES = ["cancelled", "expired"];
+
 /**
- * Full refund if job cancelled before start (escrow held, not released).
- * Stores customer bank code on the refund meta for Flutterwave / Care ops.
+ * Return the customer's money for a job that was cancelled or expired, when the
+ * automatic refund did not complete (gateway down, key missing, ...). It is NOT a
+ * way to pull money out of a live job: the job itself must already be
+ * cancelled/expired, which only the normal job flow can do.
  */
 export async function POST(req: Request) {
   try {
     const auth = await requireUser(req);
     if (!auth.ok) return auth.response;
 
-    const parsed = bodySchema.safeParse(await req.json());
+    const parsed = bodySchema.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return apiFail("Invalid body", 400);
 
     const payment = await getEscrowByRequest(parsed.data.requestId);
@@ -42,81 +43,42 @@ export async function POST(req: Request) {
       return apiFail("Forbidden", 403);
     }
 
-    if (payment.escrowStatus === "released") {
+    const job = await getJob(parsed.data.requestId);
+    if (!job || !REFUNDABLE_JOB_STATUSES.includes(String(job.status))) {
       return apiFail(
-        "Job already completed and paid out refund not available",
-        400,
-        "already_released",
+        "A refund is only possible once the job has been cancelled or has expired.",
+        409,
+        "job_not_refundable",
       );
     }
 
+    const alreadyReturned =
+      payment.escrowStatus === "refunded" && payment.meta?.refundNeedsOps !== true;
+    if (alreadyReturned) {
+      return apiOk({ message: "Already refunded.", gatewayStatus: payment.meta?.refundGatewayStatus ?? "submitted" });
+    }
     if (
       payment.escrowStatus !== "held" &&
-      payment.escrowStatus !== "pending_payment"
+      payment.escrowStatus !== "pending_payment" &&
+      payment.escrowStatus !== "refunded"
     ) {
-      return apiFail("Nothing to refund", 400);
+      return apiFail("Nothing to refund", 400, "nothing_to_refund");
     }
 
     const customerBank = await loadMotoristBankDetails(payment.motoristId);
-
-    // Try Flutterwave refund when we have a provider ref; always update ledger.
-    let gatewayStatus: string = "pending_ops";
-    let gatewayMessage: string | undefined;
-    let gatewayRaw: unknown;
-    if (payment.providerRef && payment.provider !== "mock") {
-      const amountMajor =
-        payment.amountMinor != null
-          ? Math.round(Number(payment.amountMinor) / 100)
-          : undefined;
-      const gw = await attemptFlutterwaveRefund({
-        providerRef: String(payment.providerRef),
-        amountMajor,
-        reason: parsed.data.reason || "Cancelled before start",
-      });
-      if (gw.ok) {
-        gatewayStatus = "submitted";
-        gatewayMessage = `Flutterwave refund ${gw.status}`;
-        gatewayRaw = gw.raw;
-      } else {
-        gatewayStatus =
-          gw.code === "no_key" ? "pending_ops" : `failed_${gw.code}`;
-        gatewayMessage = gw.message;
-        gatewayRaw = gw.raw;
-      }
-    } else if (payment.provider === "mock") {
-      gatewayStatus = "mock_ok";
-      gatewayMessage = "Mock payment ledger only";
-    }
-
-    const updated = await updateEscrow(payment.id, {
-      status: "refunded",
-      escrowStatus: "refunded",
-      refundedAt: new Date().toISOString(),
-      meta: {
-        ...payment.meta,
-        refundReason: parsed.data.reason || "Cancelled before start",
-        refundGatewayStatus: gatewayStatus,
-        refundGatewayMessage: gatewayMessage || null,
-        refundLedgerAt: new Date().toISOString(),
-        customerBankCode: customerBank?.bankCode || null,
-        customerBankName: customerBank?.bankName || null,
-        customerAccountName: customerBank?.accountName || null,
-        customerAccountLast4: customerBank?.accountNumber
-          ? customerBank.accountNumber.slice(-4)
-          : null,
-        providerRef: payment.providerRef,
-      },
-    });
+    const outcome = await refundJobEscrowPayment(
+      payment,
+      parsed.data.reason || "Job cancelled",
+      { retryGateway: true },
+    );
 
     return apiOk({
-      payment: updated,
-      message:
-        gatewayStatus === "submitted"
-          ? "Refund submitted to Flutterwave and recorded in Ona ledger."
-          : "Refund recorded in Ona ledger. Gateway return pending ops if auto-refund unavailable.",
+      message: outcome.needsOps
+        ? "Refund recorded, but the gateway did not return the money yet. Support has been flagged to complete it."
+        : "Refund submitted and recorded.",
       customerBankReady: Boolean(customerBank?.bankCode),
-      gatewayStatus,
-      gatewayMessage,
+      gatewayStatus: outcome.gatewayStatus,
+      gatewayMessage: outcome.gatewayMessage,
     });
   } catch (e) {
     serverLogger.error("payment.refund.failed", { operation: "refund" }, req, e);
