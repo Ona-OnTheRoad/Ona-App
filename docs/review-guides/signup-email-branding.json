@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "signup-email-branding",
+  "title": "Signup confirmation email is branded Ona with a punctuated subject and configurable support address",
+  "plan": "docs/review-guides/signup-email-branding.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "ona-header",
+      "stage": "code",
+      "expectation": "The signup email HTML header reads 'Ona'; neither 'Oga' nor 'Mecho' appears in the subject, HTML or text body.",
+      "verification": "Unit test in src/lib/server/__tests__/resend-signup-email.test.ts inspecting the body sent to the mocked Resend fetch.",
+      "status": "pending",
+      "evidence": [
+        "src/lib/server/resend.ts sendSignupConfirmationEmail: header is a plain 'Ona'",
+        "resend-signup-email.test.ts 'brands the email as Ona, never OgaMecho' passes; fails on the previous code"
+      ]
+    },
+    {
+      "id": "subject-punctuation",
+      "stage": "code",
+      "expectation": "Subject is 'Welcome to Ona: your Customer account is ready' for motorists and 'Welcome to Ona: your Service Pro account is ready' for professionals.",
+      "verification": "Parameterised unit test for both account types.",
+      "status": "pending",
+      "evidence": [
+        "resend-signup-email.test.ts 'uses a punctuated subject for motorist/professional' pass; both fail on the previous code"
+      ]
+    },
+    {
+      "id": "support-email-config",
+      "stage": "code",
+      "expectation": "The support address in the text and HTML bodies is NEXT_PUBLIC_SUPPORT_EMAIL (trimmed) when set, else support@ona.com; in HTML it is escaped.",
+      "verification": "Unit tests with the variable unset and set to a value containing '&'.",
+      "status": "pending",
+      "evidence": [
+        "resend-signup-email.test.ts fallback test passes (also passes on previous code, as intended); env test passes and fails on the previous code"
+      ]
+    },
+    {
+      "id": "escaping-preserved",
+      "stage": "code",
+      "expectation": "The user's first name is still HTML-escaped.",
+      "verification": "Unit test with markup in fullName.",
+      "status": "pending",
+      "evidence": [
+        "resend-signup-email.test.ts 'escapes the first name in HTML' passes"
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Existing tests, typecheck and lint show no new failures.",
+      "verification": "npm test, tsc --noEmit, eslint on changed files.",
+      "status": "pending",
+      "evidence": [
+        "Local, 2026-11-29 on uncommitted dev: vitest 336 files / 3,277 tests pass; 2 files fail to load (lockdown-migration.pglite, shop-sql.pglite) because @electric-sql/pglite is not installed locally, which is pre-existing and unrelated.",
+        "tsc --noEmit: errors only in the same two pglite test files (missing module), none in changed files. eslint on changed files: clean."
+      ]
+    },
+    {
+      "id": "live-inbox-check",
+      "stage": "live",
+      "expectation": "A real signup on the deployed app delivers an email from the verified Ona domain showing the Ona header, the punctuated subject and the configured support address.",
+      "verification": "Manual signup after deploy with a verified Resend domain; inspect the received email and the Resend logs.",
+      "status": "pending",
+      "evidence": [
+        "2026-11-29: Resend key confirmed working by a send to delivered@resend.dev (accepted). The branded email is not yet observed in a real inbox; the sender is still onboarding@resend.dev."
+      ]
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review against the implementation commit.",
+      "Optional follow-up: support-screen.tsx reads NEXT_PUBLIC_SUPPORT_EMAIL; replace the 336699.vercel.app fallback once the production domain is known."
+    ],
+    "external": [
+      "Verify the sending domain in Resend and add its SPF/DKIM/MX and DMARC DNS records.",
+      "Set RESEND_API_KEY, RESEND_FROM_EMAIL and NEXT_PUBLIC_SUPPORT_EMAIL on Vercel and redeploy.",
+      "Configure Supabase Auth custom SMTP (smtp.resend.com) for password-reset email.",
+      "Live inbox check (live-inbox-check) after deploy."
+    ]
+  }
+}
