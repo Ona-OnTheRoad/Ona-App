@@ -45,8 +45,10 @@ const type = (el: HTMLElement, value: string) => fireEvent.change(el, { target: 
 
 async function passIdentity() {
   click("Change");
+  expect(screen.queryByRole("button", { name: "Verify identity" })).toBeNull();
   click("Send code to email");
   await waitFor(() => expect(placeholder("000000")).toBeTruthy());
+  expect(screen.getByRole("button", { name: "Verify identity" })).toBeTruthy();
   type(placeholder("Enter your password"), "Strong#Pass1");
   type(placeholder("000000"), "123456");
   click("Verify identity");
@@ -72,7 +74,7 @@ describe("PhoneChangeFlow", () => {
     click("Send code to new number");
     await waitFor(() => expect(placeholder("000000")).toBeTruthy());
     expect(calls("/api/security/change-contact/send-code")[0]).toEqual({
-      channel: "phone", target: "0807 777 7777", identityProof: "PROOF-1",
+      channel: "phone", target: "08077777777", identityProof: "PROOF-1",
     });
     // The login-code route (which refuses new numbers) is no longer used for the NEW contact.
     expect(net.sendOtp).toHaveBeenCalledTimes(1);
@@ -80,10 +82,19 @@ describe("PhoneChangeFlow", () => {
 
     type(placeholder("000000"), "654321");
     click("Verify code");
-    await waitFor(() => expect(onChanged).toHaveBeenCalledWith("0807 777 7777"));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith("08077777777"));
     expect(calls("/api/security/action")[0]).toEqual({
-      action: "change_phone", accessToken: "tok", newValue: "0807 777 7777", code: "654321", identityProof: "PROOF-1",
+      action: "change_phone", accessToken: "tok", newValue: "08077777777", code: "654321", identityProof: "PROOF-1",
     });
+  });
+
+  it("strips letters and caps the new phone number input at 11 digits", async () => {
+    renderFlow();
+    await passIdentity();
+    const input = await waitFor(() => placeholder("+234 801 234 5678")) as HTMLInputElement;
+    expect(input.getAttribute("maxLength")).toBe("11");
+    type(input, "0807abc123456789");
+    expect(input.value).toBe("08071234567");
   });
 
   it("a wrong code keeps the user on the code step to try again (no dead end)", async () => {
