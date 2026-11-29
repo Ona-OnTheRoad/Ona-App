@@ -61,17 +61,42 @@ function providerText(json: Record<string, unknown>): string {
     .toLowerCase();
 }
 
-export function failMessage(json: Record<string, unknown>, status: number): string {
+function rawProviderMessage(json: Record<string, unknown>): string {
   const face = readFaceData(json);
   const data = json.data as Record<string, unknown> | undefined;
-  const msg =
-    (face?.message as string) ||
-    (json.detail as string) ||
-    (json.message as string) ||
-    (data?.detail as string) ||
-    (data?.message as string) ||
-    "";
-  return msg || `Face verification failed (${status}).`;
+  for (const v of [face?.message, json.detail, json.message, data?.detail, data?.message]) {
+    if (typeof v === "string" && v.trim()) return v;
+  }
+  return "";
+}
+
+export function failMessage(json: Record<string, unknown>, status: number): string {
+  return providerMessageFor(json) || `Face verification failed (${status}).`;
+}
+
+export const PROVIDER_MESSAGE_MAX = 200;
+
+/**
+ * Provider text safe for audit: no ID numbers (6+ digits, spaced or not), no
+ * data URLs or base64-like blobs, collapsed whitespace, capped length.
+ */
+export function sanitizeProviderText(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = value
+    .replace(/data:[^\s"']*/gi, "[removed]")
+    .replace(/[A-Za-z0-9+/=_-]{40,}/g, "[removed]")
+    .replace(/\d(?:[\s-]?\d){5,}/g, "[redacted]")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.length > PROVIDER_MESSAGE_MAX
+    ? `${cleaned.slice(0, PROVIDER_MESSAGE_MAX - 1)}…`
+    : cleaned;
+}
+
+/** Sanitized provider explanation for a rejection, or null when none was sent. */
+export function providerMessageFor(json: Record<string, unknown>): string | null {
+  return sanitizeProviderText(rawProviderMessage(json));
 }
 
 /**
@@ -133,6 +158,9 @@ export function userMessageForFaceFail(reason: FaceFailReason): string {
     case "not_configured":
     case "network":
       return "Face verification is not available right now. Please try again later.";
+    case "provider_reject":
+      // The provider refused before judging the photo: lighting advice would mislead.
+      return "We could not complete the face check. Check that the NIN on your profile is correct, then try again. If this keeps happening, contact support.";
     default:
       return "We could not verify your face. Use good light, face the camera and try again.";
   }

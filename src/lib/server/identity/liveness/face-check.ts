@@ -25,6 +25,7 @@ import {
 import {
   classifyFaceFailure,
   failMessage,
+  providerMessageFor,
   readConfidence,
   readFaceData,
   type FaceFailReason,
@@ -37,6 +38,7 @@ export {
   normalizeConfidence,
   readConfidence,
   readFaceData,
+  sanitizeProviderText,
   userMessageForFaceFail,
 } from "./face-fail";
 
@@ -58,6 +60,10 @@ export type FaceCheckResult =
       code: string;
       reason: FaceFailReason;
       confidence: number | null;
+      /** HTTP status of the provider call; null when no call was made or it threw. */
+      httpStatus: number | null;
+      /** Sanitized provider text (see sanitizeProviderText); never the NIN or image. */
+      providerMessage: string | null;
     };
 
 const DEFAULT_PATHS: Record<FaceCheckMode, string> = {
@@ -119,6 +125,8 @@ export async function verifyFaceWithPrembly(input: {
       code: "NIN_REQUIRED",
       reason: "nin_required",
       confidence: null,
+      httpStatus: null,
+      providerMessage: null,
     });
   }
 
@@ -132,6 +140,8 @@ export async function verifyFaceWithPrembly(input: {
         code: ID_LOOKUP_NOT_CONFIGURED,
         reason: "not_configured",
         confidence: null,
+        httpStatus: null,
+        providerMessage: null,
       });
     }
     return {
@@ -174,6 +184,8 @@ export async function verifyFaceWithPrembly(input: {
         code: String(json.response_code ?? res.status),
         reason,
         confidence,
+        httpStatus: res.status,
+        providerMessage: providerMessageFor(json),
       });
     }
     const verification = json.verification as Record<string, unknown> | undefined;
@@ -193,6 +205,8 @@ export async function verifyFaceWithPrembly(input: {
       code: "NETWORK",
       reason: "network",
       confidence: null,
+      httpStatus: null,
+      providerMessage: null,
     });
   }
 }

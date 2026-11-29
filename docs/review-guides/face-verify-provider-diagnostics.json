@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "id": "face-verify-provider-diagnostics",
+  "title": "Tier 3 face verify: record Prembly refusals and stop misleading capture copy",
+  "plan": "docs/review-guides/face-verify-provider-diagnostics.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "R1",
+      "stage": "code",
+      "expectation": "A failed provider call's FaceCheckResult carries httpStatus (number or null) separately from code (Prembly response_code, else the HTTP status), plus providerMessage: Prembly's detail/message text, sanitized.",
+      "verification": "face-check.test.ts: a 200 + response_code 01 body with a detail string gives code '01', httpStatus 200 and the sanitized text. A 404 gives httpStatus 404.",
+      "status": "pass",
+      "evidence": [
+        "code: face-check.test.ts 'keeps HTTP status apart from response_code…' (200 + response_code 01 gives code '01', httpStatus 200, provider_reject, sanitized text) and 'records the HTTP status of a non-JSON refusal…' (404 gives httpStatus 404, providerMessage null). Network and local failures carry null for both."
+      ]
+    },
+    {
+      "id": "R2",
+      "stage": "code",
+      "expectation": "providerMessage is sanitized: digit runs of 6 or more become [redacted], data: URLs and base64-like blobs of 40 or more characters are removed, whitespace is collapsed, and it is capped at 200 characters. It is null when Prembly sent no text.",
+      "verification": "Unit tests: an input holding an 11-digit NIN, a data:image URL and a long base64 string gives output with none of them; the length cap holds.",
+      "status": "pass",
+      "evidence": [
+        "code: face-check.test.ts 'sanitizeProviderText' block covers plain and spaced 11-digit NINs, a data:image URL, a 60-character base64 blob, whitespace, the 200-character cap and null for empty or non-string input. The existing result.message now uses the same sanitizer."
+      ]
+    },
+    {
+      "id": "R3",
+      "stage": "code",
+      "expectation": "The pro.liveness.failed audit row adds httpStatus and providerMessage next to the existing code, reason and confidence. It never holds the NIN, the selfie, or bytes or base64 of the image.",
+      "verification": "route.test.ts: assert the audit newValue has the new fields, and that its JSON contains neither the test NIN nor the selfie base64.",
+      "status": "pass",
+      "evidence": [
+        "code: route.test.ts 'gives no capture tip for a provider refusal…' asserts httpStatus and providerMessage in the audit newValue, and that the serialized audit holds neither the NIN nor the selfie base64."
+      ]
+    },
+    {
+      "id": "R4",
+      "stage": "code",
+      "expectation": "provider_reject returns copy with no lighting or camera advice. It tells the Pro the check could not be completed, to confirm the NIN on file, and to contact support if it repeats. capture_quality keeps the lighting tip. The HTTP status (422) and error code (liveness_failed) are unchanged.",
+      "verification": "route.test.ts / face-check.test.ts: provider_reject copy has no 'light' and differs from the capture_quality copy; the status and code are unchanged.",
+      "status": "pass",
+      "evidence": [
+        "code: face-fail.ts has an explicit provider_reject copy. face-check.test.ts and route.test.ts assert no light/camera wording, a NIN mention, a message different from capture_quality, and status 422 with code liveness_failed. The capture_quality test still finds 'good light'."
+      ]
+    },
+    {
+      "id": "R5",
+      "stage": "code",
+      "expectation": "Each provider failure writes one structured server log line through serverLogger (event liveness.provider_failed) with reason, code, HTTP status and check mode, mapped onto the logger's safe keys (outcome, errorCode, status, operation). No NIN, image or provider text.",
+      "verification": "route.test.ts spies on the logger or console and asserts the fields and the absence of NIN and selfie.",
+      "status": "pass",
+      "evidence": [
+        "code: route.ts calls serverLogger.warn('liveness.provider_failed') using the logger's safe-key allowlist: outcome=reason, errorCode=code, status=httpStatus, operation=checkMode, plus provider and route. route.test.ts parses the line and asserts no NIN, selfie or provider text."
+      ]
+    },
+    {
+      "id": "H1",
+      "stage": "external",
+      "expectation": "The missing Prembly variable is set on the Vercel dev environment and dev is redeployed.",
+      "verification": "Owner confirms in the Vercel settings and the deployment list.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H2",
+      "stage": "external",
+      "expectation": "A real Pro with a verified NIN passes Tier 3 on dev.o-n-a.io from a phone, and a pro.liveness.passed audit row with provider prembly appears.",
+      "verification": "Phone smoke test plus an audit query.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H3",
+      "stage": "external",
+      "expectation": "The production Vercel environment has the same Prembly variables as working dev: key, app ID if used, base URL, face mode and path.",
+      "verification": "Owner compares the variable names and the last 4 characters of the key.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H4",
+      "stage": "external",
+      "expectation": "After deploy, one deliberate failure produces an audit row with httpStatus and a readable, sanitized providerMessage.",
+      "verification": "An audit query after a failed attempt on dev.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Commit R1–R5. Local gates (2026-11-29): 40/40 liveness tests; the 8 new tests fail on the pre-change source; full run 3,193 tests passed. One file, shop-sql.pglite.test.ts, cannot load because @electric-sql/pglite is missing locally; the same is the only typecheck error; lint clean on the touched paths. CI must pass on the commit.",
+      "Independent review against the implementation commit.",
+      "Optional follow-up: do not count provider or configuration refusals against the attempt budget.",
+      "Optional follow-up: report the Prembly face-check configuration in /api/health."
+    ],
+    "external": [
+      "H1: set the missing Prembly variable on Vercel dev and redeploy.",
+      "H2: phone smoke test on dev.o-n-a.io.",
+      "H3: check the production Prembly variables.",
+      "H4: confirm the new audit fields on a real failure."
+    ]
+  }
+}
