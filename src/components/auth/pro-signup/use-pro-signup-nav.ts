@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { needsVehiclesSignupStep } from "@/lib/artisan/catalog";
 import { FLOW_STEPS, type Step } from "./constants";
 import type { ProSignupFlow } from "./use-pro-signup-flow";
@@ -5,6 +6,7 @@ import type { ProSignupForm } from "./use-pro-signup-form";
 import type { SkillSelection } from "./use-skill-selection";
 import type { VehicleFocus } from "./use-vehicle-focus";
 import type { VehiclesCanFix } from "./use-vehicles-can-fix";
+import { checkEmailAvailable, EMAIL_TAKEN_MESSAGE } from "@/lib/email-available";
 import { validateStep4, validateStep5 } from "./validation";
 
 type NavArgs = {
@@ -43,6 +45,7 @@ export function useProSignupNav({
 }: NavArgs) {
   const { step, setStep, setFormError } = flow;
   const { skill, specialty } = skillSel;
+  const checking = useRef(false);
 
   const goBack = () => {
     if (fix.vehiclePicker) {
@@ -87,7 +90,7 @@ export function useProSignupNav({
     return next ?? null;
   };
 
-  const onNext = () => {
+  const onNext = async () => {
     if (step === 7) {
       void finish();
       return;
@@ -128,6 +131,20 @@ export function useProSignupNav({
       if (err) {
         setFormError(err);
         return;
+      }
+      // Tell the person now, not after the guarantor and bank steps. A customer
+      // continuing as a Pro (locked / dual signup) already owns this email.
+      if (!form.emailLocked && !form.dualSignup) {
+        if (checking.current) return;
+        checking.current = true;
+        try {
+          if ((await checkEmailAvailable(form.email.trim())) === "taken") {
+            setFormError(EMAIL_TAKEN_MESSAGE);
+            return;
+          }
+        } finally {
+          checking.current = false;
+        }
       }
     }
     const blocked =
