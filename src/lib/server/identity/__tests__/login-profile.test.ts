@@ -13,7 +13,45 @@ describe("login profile persistence failure semantics", () => {
     vi.mocked(createServiceSupabase).mockReturnValue(sb as never);
     const result = await loadOrRepairLoginProfile("user-1", "ada@example.com", {});
     expect(result).toMatchObject({ hasMotorist: true, hasPro: true, profile: { bankName: "Pro Bank" } });
-    expect(sb.calls[2].steps[0].args).toEqual(["user_id, business_name, primary_service, services, years_experience, bio, service_radius_km, nin_verified, bvn_verified, face_liveness_verified, face_liveness_at, liveness_passed_at, docs_status, docs_rating_boost_applied, certification_file_name, certification_file_url, skills, rating_avg, jobs_completed, labour_prices, pricing_currency, vehicle_focus, guarantor, created_at, bank_name, bank_account_name, bank_account_number, bank_code"]);
+    expect(sb.calls[2].steps[0].args).toEqual(["user_id, business_name, primary_service, services, years_experience, bio, service_radius_km, status, verified, nin_verified, bvn_verified, gov_id_review_status, tier2_approved_at, gov_id_kind, gov_id_front_url, face_liveness_verified, face_liveness_at, liveness_passed_at, docs_status, docs_rating_boost_applied, certification_file_name, certification_file_url, skills, rating_avg, jobs_completed, labour_prices, pricing_currency, vehicle_focus, guarantor, created_at, bank_name, bank_account_name, bank_account_number, bank_code"]);
+  });
+
+  it("hydrates Tier 2 govIdVerified and identityReviewStatus on Service Pro login", async () => {
+    const submitted = { ...pro, status: "pending", verified: false, gov_id_review_status: "submitted" };
+    const sbSub = scriptedDb({
+      profiles: [{ data: { ...sharedProfile, role: "repair_pro" } }],
+      motorist_profiles: [{ data: null }],
+      repair_pro_profiles: [{ data: submitted }],
+      repair_pro_guarantors: [{ data: null }],
+    });
+    vi.mocked(createServiceSupabase).mockReturnValue(sbSub as never);
+    const resSub = await loadOrRepairLoginProfile("user-1", "ada@example.com", {});
+    expect(resSub).toMatchObject({
+      profile: { govIdVerified: false, identityReviewStatus: "submitted" },
+    });
+
+    const approved = {
+      ...pro,
+      status: "approved",
+      verified: true,
+      gov_id_review_status: "approved",
+      tier2_approved_at: "2026-11-25T10:00:00.000Z",
+    };
+    const sbApp = scriptedDb({
+      profiles: [{ data: { ...sharedProfile, role: "repair_pro" } }],
+      motorist_profiles: [{ data: null }],
+      repair_pro_profiles: [{ data: approved }],
+      repair_pro_guarantors: [{ data: null }],
+    });
+    vi.mocked(createServiceSupabase).mockReturnValue(sbApp as never);
+    const resApp = await loadOrRepairLoginProfile("user-1", "ada@example.com", {});
+    expect(resApp).toMatchObject({
+      profile: {
+        govIdVerified: true,
+        identityReviewStatus: "approved",
+        identityVerifiedAt: "2026-11-25T10:00:00.000Z",
+      },
+    });
   });
 
   it("carries the server's Tier 3 liveness pass into the profile (survives reload)", async () => {

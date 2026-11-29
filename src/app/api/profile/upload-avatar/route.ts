@@ -90,5 +90,19 @@ export async function POST(req: Request) {
 
   const publicUrl = `${url}/storage/v1/object/public/avatars/${filePath}`;
 
+  // Persist avatar_url immediately so it survives logout/login even if a later
+  // client profile save is skipped or fails on an unrelated field.
+  const { error: dbErr } = await admin
+    .from("profiles")
+    .update({
+      avatar_url: publicUrl,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", userId);
+
+  if (dbErr) {
+    return apiFail("Could not save profile photo. Try again.", 500);
+  }
+
   return apiOk({ url: publicUrl });
 }

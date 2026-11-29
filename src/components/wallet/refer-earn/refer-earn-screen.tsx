@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { navigateBack } from "@/lib/navigation";
 import { useApp } from "@/lib/store";
-import { cn } from "@/lib/utils";
 import { useWallet } from "../use-wallet";
 import { ReferEarnHeader } from "./refer-earn-header";
 import { AvailableCreditCard } from "./available-credit-card";
@@ -59,6 +58,7 @@ export function ReferEarnScreen({ isLight: _propIsLight }: ReferEarnScreenProps)
               onAmountChange={w.setCashoutAmount}
               busy={w.cashoutBusy}
               msg={w.cashoutMsg}
+              msgTone={w.cashoutMsgTone}
               onRequest={w.handleCashout}
             />
 

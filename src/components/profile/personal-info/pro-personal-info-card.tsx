@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { AlertCircle, Camera, ChevronRight, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarFileInput } from "@/components/profile/shared/avatar-picker";
 import type { UserProfile } from "@/lib/types";
 import { avatarInitials } from "@/lib/brand";
 import { formatProSkill } from "@/lib/pro-service-id";
+import { resolveProVerificationBanner } from "@/lib/profile/pro-verification-banner";
 import { memberSinceLabel } from "@/lib/profile-system";
 import { useApp } from "@/lib/store";
 import { toastError, toastSuccess } from "@/lib/toast";
@@ -25,6 +27,7 @@ export function ProPersonalInfoCard({
   onAvatarUpdated,
   onError,
 }: ProPersonalInfoCardProps) {
+  const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const { proLive, setProLive, proServices } = useApp();
   const [liveBusy, setLiveBusy] = useState(false);
@@ -62,21 +65,58 @@ export function ProPersonalInfoCard({
   );
 
   const g = userProfile.guarantor;
+  const banner = resolveProVerificationBanner(userProfile);
+
+  const bannerToneClasses =
+    banner?.tone === "red"
+      ? "border-red-400/40 bg-red-500/10"
+      : "border-amber-300/40 bg-amber-500/10";
+  const bannerTitleClasses =
+    banner?.tone === "red"
+      ? "text-xs font-bold text-red-500"
+      : "text-xs font-bold text-brand";
 
   return (
     <div className="space-y-4 pt-1">
-      {/* Under Review Notice Banner */}
-      <div className="rounded-ona-card border border-amber-300/40 bg-amber-500/10 p-3.5 flex items-start gap-3">
-        <AlertCircle className="w-5 h-5 text-brand shrink-0 mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <p className="text-xs font-bold text-brand">Under review</p>
-          <p className="text-[11px] leading-relaxed text-ona-muted mt-0.5">
-            Your documents are being checked. You stay visible only within 2 km
-            until approved. After Tier 4 verification and approval you get +1
-            star instantly.
-          </p>
-        </div>
-      </div>
+      {/* Tier-aware verification status notice */}
+      {banner ? (
+        banner.actionable && banner.href ? (
+          <button
+            type="button"
+            onClick={() => router.push(banner.href!)}
+            className={`w-full rounded-ona-card border p-3.5 flex items-start gap-3 text-left transition-opacity hover:opacity-90 active:scale-[0.995] cursor-pointer ${bannerToneClasses}`}
+          >
+            <AlertCircle
+              className={`w-5 h-5 shrink-0 mt-0.5 ${
+                banner.tone === "red" ? "text-red-500" : "text-brand"
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <p className={bannerTitleClasses}>{banner.title}</p>
+              <p className="text-[11px] leading-relaxed text-ona-muted mt-0.5">
+                {banner.body}
+              </p>
+            </div>
+            <ChevronRight className="w-4 h-4 shrink-0 mt-0.5 text-ona-muted" />
+          </button>
+        ) : (
+          <div
+            className={`rounded-ona-card border p-3.5 flex items-start gap-3 ${bannerToneClasses}`}
+          >
+            <AlertCircle
+              className={`w-5 h-5 shrink-0 mt-0.5 ${
+                banner.tone === "red" ? "text-red-500" : "text-brand"
+              }`}
+            />
+            <div className="min-w-0 flex-1">
+              <p className={bannerTitleClasses}>{banner.title}</p>
+              <p className="text-[11px] leading-relaxed text-ona-muted mt-0.5">
+                {banner.body}
+              </p>
+            </div>
+          </div>
+        )
+      ) : null}
 
       {/* Profile Row with Avatar, Name, Role and Status Pill */}
       <div className="flex items-center justify-between py-1">
