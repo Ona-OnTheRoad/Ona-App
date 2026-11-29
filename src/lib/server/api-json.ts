@@ -1,6 +1,11 @@
 import "server-only";
 import { NextResponse } from "next/server";
 
+/** Live data (catalog, stock, prices): never let a browser, CDN or proxy reuse a stale copy. */
+export const NO_STORE: ResponseInit = {
+  headers: { "Cache-Control": "no-store, max-age=0" },
+};
+
 export function apiOk<T>(data: T, init?: ResponseInit) {
   return NextResponse.json({ ok: true as const, data }, init);
 }

@@ -126,6 +126,10 @@ function builder(db: FakeDb, table: string) {
     filters.push((r) => (v as unknown[]).includes(r[c as string])),
     api
   );
+  self.is = (c: unknown, v: unknown) => (
+    filters.push((r) => (v === null ? r[c as string] == null : r[c as string] === v)),
+    api
+  );
   self.ilike = (c: unknown, pattern: unknown) => {
     const needle = String(pattern).replace(/%/g, "").toLowerCase();
     filters.push((r) => String(r[c as string] ?? "").toLowerCase().includes(needle));

@@ -258,12 +258,21 @@ export async function adminCreateProduct(
     .single();
   if (ve || !variant) throw new Error(ve?.message || "Variant insert failed");
 
-  await sb.from("shop_prices").insert({
+  // Everything below must succeed or the product is rolled back: a product
+  // without a price / stock row looks "missing" or unbuyable to customers and
+  // is invisible in new arrivals and search until someone notices.
+  const rollback = async (message: string): Promise<never> => {
+    await sb.from("shop_products").delete().eq("id", product.id);
+    throw new Error(message);
+  };
+
+  const { error: priceErr } = await sb.from("shop_prices").insert({
     variant_id: variant.id,
     currency: input.currency || "NGN",
     amount_minor: priceMinor,
     is_active: true,
   });
+  if (priceErr) await rollback(`Price could not be saved: ${priceErr.message}`);
 
   const locCode = input.locationCode || "LOS-HUB-1";
   const { data: loc } = await sb
@@ -271,26 +280,29 @@ export async function adminCreateProduct(
     .select("id")
     .eq("code", locCode)
     .maybeSingle();
-  if (loc && (input.stockQty ?? 0) >= 0) {
-    await sb.from("shop_inventory").upsert(
+  if (!loc) await rollback(`Stock location "${locCode}" not found`);
+  if ((input.stockQty ?? 0) >= 0) {
+    const { error: invErr } = await sb.from("shop_inventory").upsert(
       {
         variant_id: variant.id,
-        location_id: loc.id,
+        location_id: loc!.id,
         qty_on_hand: Math.max(0, Math.floor(input.stockQty ?? 0)),
         qty_reserved: 0,
       },
       { onConflict: "variant_id,location_id" },
     );
+    if (invErr) await rollback(`Stock could not be saved: ${invErr.message}`);
   }
 
   if (input.primaryImageUrl) {
-    await sb.from("shop_product_images").insert({
+    const { error: imgErr } = await sb.from("shop_product_images").insert({
       product_id: product.id,
       url: input.primaryImageUrl,
       sort_order: 0,
       is_primary: true,
       alt_text: input.name,
     });
+    if (imgErr) console.warn("[shop] product image row failed:", imgErr.message);
   }
 
   await sb.from("shop_audit_logs").insert({

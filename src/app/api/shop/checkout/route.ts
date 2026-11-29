@@ -13,6 +13,7 @@ import {
 } from "@/lib/server/shop/orders";
 import { createShopPaymentAndInit } from "@/lib/server/shop/payments";
 import { estimateDelivery } from "@/lib/server/shop/delivery";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -135,6 +136,7 @@ export async function POST(req: NextRequest) {
       customerName: auth.user.user_metadata?.full_name || null,
       customerPhone: auth.user.phone || null,
       idempotencyKey: `shop-checkout-${order.orderId}`,
+      appOrigin: resolveCallbackOrigin(req),
     });
 
     return apiOk({

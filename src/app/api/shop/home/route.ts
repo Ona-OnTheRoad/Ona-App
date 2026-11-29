@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiFail, apiOk } from "@/lib/server/api-json";
+import { apiFail, apiOk, NO_STORE } from "@/lib/server/api-json";
 import {
   getShopHomeSections,
   resolveAccountContext,
@@ -18,14 +18,17 @@ export async function GET(req: NextRequest) {
       allowedTradeKeys: scope.allowedTradeKeys,
       defaultTradeKey: scope.defaultTradeKey,
     });
-    return apiOk({
-      ...data,
-      shopTitle: scope.shopTitle,
-      allowBrowseAllParts: scope.allowBrowseAllParts,
-      defaultTradeKey: scope.defaultTradeKey,
-      allowedTradeKeys: scope.allowedTradeKeys,
-      proTrade: scope.proTrade,
-    });
+    return apiOk(
+      {
+        ...data,
+        shopTitle: scope.shopTitle,
+        allowBrowseAllParts: scope.allowBrowseAllParts,
+        defaultTradeKey: scope.defaultTradeKey,
+        allowedTradeKeys: scope.allowedTradeKeys,
+        proTrade: scope.proTrade,
+      },
+      NO_STORE,
+    );
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Shop home failed";
     // Tables may not be migrated yet

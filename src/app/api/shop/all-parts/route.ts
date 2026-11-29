@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiFail, apiOk } from "@/lib/server/api-json";
+import { apiFail, apiOk, NO_STORE } from "@/lib/server/api-json";
 import { getAllPartsForVehicle } from "@/lib/server/shop/all-parts";
 import { getDefaultVehicle, listUserVehicles } from "@/lib/server/shop/garage";
 import { resolveAccountContext } from "@/lib/server/shop/catalog";
@@ -105,7 +105,7 @@ export async function GET(req: NextRequest) {
       limit: 48,
       accountContext: await resolveAccountContext(req),
     });
-    return apiOk(tree);
+    return apiOk(tree, NO_STORE);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "All parts failed";
     return apiFail(msg, 500);

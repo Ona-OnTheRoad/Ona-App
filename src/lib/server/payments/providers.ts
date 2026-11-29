@@ -8,6 +8,7 @@ import "server-only";
 
 import { exactProviderMinorUnits } from "./provider-amount";
 import type { AppCurrency } from "@/lib/pricing";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 
 export type PaymentProviderId = "paystack" | "flutterwave" | "mock";
 
@@ -354,9 +355,14 @@ export async function initCharge(
     return initFlutterwave(input);
   }
 
-  const base =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-    "http://localhost:3000";
+  // Mock checkout lives on the same origin the caller is on; derive it from the
+  // callback URL so it can never point at a different host (e.g. localhost).
+  let base: string;
+  try {
+    base = new URL(input.callbackUrl).origin;
+  } catch {
+    base = resolveCallbackOrigin();
+  }
   const isShop = input.metadata?.kind === "ona_shop";
   const query = new URLSearchParams({
     ref: input.reference,

@@ -14,7 +14,6 @@ import {
   createEscrowPayment,
   getEscrowByRequest,
   supersedePendingPaymentsForRequest,
-  updateEscrow,
 } from "@/lib/server/payments/escrow-store";
 import { initCharge } from "@/lib/server/payments/providers";
 import { bindJobCheckout, loadConfirmationPayment } from "@/lib/server/payments/confirmation-store";
@@ -296,15 +295,13 @@ async function expireUnpaidBook(job: JobRecord): Promise<JobRecord> {
   return next;
 }
 
-export async function refundJobEscrow(job: JobRecord) {
+export async function refundJobEscrow(job: JobRecord, reason = "job_cancelled") {
   const esc = await getEscrowByRequest(job.id);
-  if (esc) {
-    await updateEscrow(esc.id, {
-      status: "refunded",
-      escrowStatus: "refunded",
-      refundedAt: nowIso(),
-    });
-  }
+  if (!esc) return null;
+  const { refundJobEscrowPayment } = await import(
+    "@/lib/server/payments/job-refund"
+  );
+  return refundJobEscrowPayment(esc, reason);
 }
 
 /**

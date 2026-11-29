@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiFail, apiOk } from "@/lib/server/api-json";
+import { apiFail, apiOk, NO_STORE } from "@/lib/server/api-json";
 import { listProducts, resolveAccountContext } from "@/lib/server/shop/catalog";
 import { applyTradeFilters } from "@/lib/shop/trade-filters";
 import { isListingStatus } from "@/lib/shop/listing-status";
@@ -92,7 +92,10 @@ export async function GET(req: NextRequest) {
       accountContext: await resolveAccountContext(req),
       filters,
     });
-    return apiOk({ products: data, listingStatus: sp.get("listingStatus") });
+    return apiOk(
+      { products: data, listingStatus: sp.get("listingStatus") },
+      NO_STORE,
+    );
   } catch (e) {
     const msg = e instanceof Error ? e.message : "List failed";
     return apiFail(msg, 500, "SHOP_PRODUCTS_ERROR");

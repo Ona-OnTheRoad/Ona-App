@@ -9,6 +9,7 @@ import {
 } from "@/lib/pricing";
 import { createEscrowPayment } from "@/lib/server/payments/escrow-store";
 import { initCharge } from "@/lib/server/payments/providers";
+import { resolveCallbackOrigin } from "@/lib/server/request-origin";
 import { isSamePerson } from "@/lib/server/payments/self-payment-guard";
 import {
   loadIdentityCheck,
@@ -82,9 +83,7 @@ export async function POST(req: Request) {
     }
 
     const reference = `om_${b.requestId.slice(0, 12)}_${Date.now().toString(36)}`;
-    const appUrl =
-      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-      "http://localhost:3000";
+    const appUrl = resolveCallbackOrigin(req);
     const callbackUrl = `${appUrl}/payments/callback?ref=${encodeURIComponent(
       reference,
     )}`;
