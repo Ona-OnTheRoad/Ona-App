@@ -17,6 +17,7 @@ export function ProductEditDrawer({
   priceMajorEdit,
   stockEdit,
   imageDataUrl,
+  error = null,
   onClose,
   onSaveAll,
   onSoftDelete,
@@ -34,6 +35,8 @@ export function ProductEditDrawer({
   priceMajorEdit: string;
   stockEdit: string;
   imageDataUrl: string | null;
+  /** Save / API error — shown next to image so it is visible in the drawer. */
+  error?: string | null;
   onClose: () => void;
   onSaveAll: () => void;
   onSoftDelete: () => void;
@@ -206,6 +209,7 @@ export function ProductEditDrawer({
               dataUrl={imageDataUrl}
               onChange={onImageChange}
               onInvalid={onImageInvalid}
+              error={error}
               required
             />
             <p className="text-[11px] text-gray-500">

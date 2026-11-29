@@ -126,8 +126,12 @@ export function CatalogPanel(props: CatalogState) {
           categoriesForTrade={categoriesForTrade}
           busy={createBusy}
           imageDataUrl={createImageDataUrl}
-          onImageChange={setCreateImageDataUrl}
+          onImageChange={(url) => {
+            setCreateImageDataUrl(url);
+            if (url) setError(null);
+          }}
           onImageInvalid={setError}
+          error={error}
           onSubmit={() => void createProduct()}
         />
       ) : null}
@@ -147,6 +151,7 @@ export function CatalogPanel(props: CatalogState) {
         priceMajorEdit={priceMajorEdit}
         stockEdit={stockEdit}
         imageDataUrl={imageDataUrl}
+        error={error}
         onClose={closeEdit}
         onSaveAll={() => void saveAll()}
         onSoftDelete={() => void softDelete()}
@@ -154,7 +159,10 @@ export function CatalogPanel(props: CatalogState) {
         onDetailChange={setEditDetail}
         onPriceChange={setPriceMajorEdit}
         onStockChange={setStockEdit}
-        onImageChange={setImageDataUrl}
+        onImageChange={(url) => {
+          setImageDataUrl(url);
+          if (url) setError(null);
+        }}
         onImageInvalid={setError}
       />
     </div>

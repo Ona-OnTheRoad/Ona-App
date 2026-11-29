@@ -295,3 +295,9 @@ Code: 10 vitest files / 60 tests green covering products, orders list/detail act
 Approved scope: [review guide](review-guides/admin-shop-product-image.md). Create requires a PNG/JPEG/WebP image (max 3 MB) and uploads after product create; edit Save is blocked without a primary image or a new file, and uploads on Save. Shared `ProductImageField` with preview and format hints.
 
 Code: catalog create/edit gate unit tests green. Independent review pending. External: live create/edit with `shop-media` configured; confirm buyer product view shows the image.
+
+## Admin shop image save UX (2026-11-29)
+
+Approved scope: [review guide](review-guides/admin-shop-image-save-ux.md). Follow-up to Save-with-image failures: Upload image button/dropzone (no bare Browse…), API errors next to the image field in create/edit, data-URL hardening (`image/jpg`, charset params) shared client/server, and “Details saved; image upload failed: …” when meta/price/stock succeed but image fails.
+
+Code: 3 vitest files / 20 tests green (data-URL parse + catalog gates + create form Upload control). Independent review pending. External: live Save with JPEG after deploy.

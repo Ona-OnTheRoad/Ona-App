@@ -6,6 +6,7 @@ import "server-only";
 
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { getSupabaseUrl } from "@/lib/supabase/env";
+import { parseProductImageDataUrl } from "@/lib/shop/product-image-data-url";
 
 export function slugify(input: string): string {
   return input
@@ -512,12 +513,10 @@ export async function adminUploadProductImage(opts: {
   altText?: string | null;
   actorId: string | null;
 }): Promise<{ url: string; imageId: string }> {
-  const match = opts.imageDataUrl.match(
-    /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/,
-  );
-  if (!match) throw new Error("Invalid image format (PNG/JPEG/WebP)");
-  const ext = match[1] === "jpeg" ? "jpg" : match[1];
-  const buffer = Buffer.from(match[2], "base64");
+  const parsed = parseProductImageDataUrl(opts.imageDataUrl);
+  if (!parsed) throw new Error("Invalid image format (PNG/JPEG/WebP)");
+  const { ext, base64, mime } = parsed;
+  const buffer = Buffer.from(base64, "base64");
   if (buffer.length > 3_000_000) throw new Error("Image too large (max 3 MB)");
 
   const sb = createServiceSupabase();
@@ -532,7 +531,7 @@ export async function adminUploadProductImage(opts: {
   const { error: upErr } = await sb.storage
     .from("shop-media")
     .upload(path, buffer, {
-      contentType: `image/${ext === "jpg" ? "jpeg" : ext}`,
+      contentType: `image/${mime}`,
       cacheControl: "public, max-age=31536000",
       upsert: false,
     });

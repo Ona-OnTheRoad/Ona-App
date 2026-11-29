@@ -25,6 +25,14 @@ describe("isValidProductImageDataUrl", () => {
     expect(
       isValidProductImageDataUrl("data:image/webp;base64,UklGRg=="),
     ).toBe(true);
+    expect(
+      isValidProductImageDataUrl("data:image/jpg;base64,iVBORw0KGgo="),
+    ).toBe(true);
+    expect(
+      isValidProductImageDataUrl(
+        "data:image/jpeg;charset=utf-8;base64,iVBORw0KGgo=",
+      ),
+    ).toBe(true);
     expect(isValidProductImageDataUrl("data:image/gif;base64,abc")).toBe(false);
     expect(isValidProductImageDataUrl(null)).toBe(false);
     expect(isValidProductImageDataUrl("")).toBe(false);

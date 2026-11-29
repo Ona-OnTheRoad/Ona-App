@@ -17,6 +17,7 @@ export function ProductCreateForm({
   imageDataUrl,
   onImageChange,
   onImageInvalid,
+  error = null,
   onSubmit,
 }: {
   form: CreateProductForm;
@@ -27,6 +28,7 @@ export function ProductCreateForm({
   imageDataUrl: string | null;
   onImageChange: (dataUrl: string | null) => void;
   onImageInvalid?: (message: string) => void;
+  error?: string | null;
   onSubmit: () => void;
 }) {
   const canSubmit = canSubmitCreateProduct(form, imageDataUrl);
@@ -141,6 +143,7 @@ export function ProductCreateForm({
             dataUrl={imageDataUrl}
             onChange={onImageChange}
             onInvalid={onImageInvalid}
+            error={error}
             required
           />
         </div>
