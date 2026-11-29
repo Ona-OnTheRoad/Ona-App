@@ -21,7 +21,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/admin/jobs", label: "Live jobs", icon: "Briefcase" },
       { href: "/admin/disputes", label: "Disputes & appeals", icon: "Scale" },
       {
-        href: "/admin/payments/control-center",
+        href: "/admin/payments/manage",
         label: "Payment Control Center",
         icon: "CreditCard",
       },
