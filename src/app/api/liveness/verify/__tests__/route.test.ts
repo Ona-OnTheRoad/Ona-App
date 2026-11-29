@@ -146,6 +146,60 @@ describe("POST /api/liveness/verify: provider gate", () => {
     expect(audit).not.toContain(SELFIE.split(",")[1].slice(0, 40));
   });
 
+  it("gives no capture tip for a provider refusal and audits status and sanitized text", async () => {
+    setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.face.mockResolvedValue({
+      ok: false,
+      provider: "prembly",
+      mode: "live",
+      checkMode: "nin_face",
+      message: "Record not found for [redacted]",
+      code: "01",
+      reason: "provider_reject",
+      confidence: null,
+      httpStatus: 200,
+      providerMessage: "Record not found for [redacted]",
+    });
+    const res = await post({ selfie: SELFIE });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error.code).toBe("liveness_failed");
+    expect(body.error.message).not.toMatch(/light|camera/i);
+    expect(body.error.message).toMatch(/NIN/);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "pro.liveness.failed",
+        newValue: expect.objectContaining({
+          code: "01",
+          reason: "provider_reject",
+          httpStatus: 200,
+          providerMessage: "Record not found for [redacted]",
+        }),
+      }),
+    );
+    const audit = JSON.stringify(mocks.audit.mock.calls);
+    expect(audit).not.toContain(NIN);
+    expect(audit).not.toContain(SELFIE.split(",")[1].slice(0, 40));
+
+    const lines = warn.mock.calls.map(([line]) => String(line));
+    const line = lines.find((l) => l.includes("liveness.provider_failed"));
+    expect(line).toBeDefined();
+    expect(JSON.parse(line!)).toMatchObject({
+      level: "warn",
+      event: "liveness.provider_failed",
+      route: "/api/liveness/verify",
+      provider: "prembly",
+      operation: "nin_face",
+      outcome: "provider_reject",
+      errorCode: "01",
+      status: 200,
+    });
+    expect(line).not.toContain(NIN);
+    expect(line).not.toContain("Record not found");
+    expect(line).not.toContain(SELFIE.split(",")[1].slice(0, 40));
+  });
+
   it("keeps the capture tip for capture_quality rejects", async () => {
     setup();
     mocks.face.mockResolvedValue({

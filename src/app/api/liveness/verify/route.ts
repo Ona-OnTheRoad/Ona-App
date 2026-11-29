@@ -14,6 +14,7 @@ import { requireUser } from "@/lib/server/auth-utils";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { writePlatformAudit } from "@/lib/server/modules/platform-audit";
+import { serverLogger } from "@/lib/server/structured-logger";
 import { ID_LOOKUP_NOT_CONFIGURED } from "@/lib/server/prembly-core";
 import {
   faceCheckMode,
@@ -93,6 +94,15 @@ export async function POST(req: Request) {
   };
 
   if (!result.ok) {
+    // Identifiers only: never the NIN, image or provider text (that goes to audit, sanitized).
+    serverLogger.warn("liveness.provider_failed", {
+      route: "/api/liveness/verify",
+      provider: result.provider,
+      operation: result.checkMode,
+      outcome: result.reason,
+      errorCode: result.code,
+      ...(result.httpStatus != null ? { status: result.httpStatus } : {}),
+    }, req);
     await writePlatformAudit({
       actorId: userId,
       actorRole: "repair_pro",
@@ -104,6 +114,8 @@ export async function POST(req: Request) {
         code: result.code,
         reason: result.reason,
         confidence: result.confidence,
+        httpStatus: result.httpStatus ?? null,
+        providerMessage: result.providerMessage ?? null,
       },
     }).catch(() => undefined);
     if (result.code === ID_LOOKUP_NOT_CONFIGURED) {

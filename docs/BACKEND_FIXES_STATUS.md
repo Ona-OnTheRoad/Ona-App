@@ -278,6 +278,23 @@ Approved scope: [review guide](review-guides/face-verify-failure-ux.md). PM repo
 
 Code: face-check + face-fail unit tests; verify route tests for mismatch vs capture copy and audit fields; capture-quality constants test. Independent review pending. External: Phase 0 diagnosis when a Pro id is available; live Prembly + phone camera smoke; production 088 if still pending.
 
+## Face verify provider diagnostics (2026-11-29)
+
+Approved scope: [review guide](review-guides/face-verify-provider-diagnostics.md). Incident: every Tier 3 attempt on dev.o-n-a.io from 2026-11-26 was refused by Prembly. Each had a top-level `response_code` `01`, no `face_data` and no confidence, and was classed `provider_reject` in the audit. Attempts from a local server on 2026-11-28 got real verdicts (passes and `00` mismatches). Owner found a Prembly environment variable missing on the Vercel dev deployment; the variable name is still to be recorded. Pros saw the "use good light" tip, and the audit row lacked Prembly's text and the HTTP status, so the cause was not readable from our data. This also settles Phase 0 of the 2026-11-28 entry: the failures were configuration, not capture.
+
+Change:
+- Failed face checks carry `httpStatus` and a sanitized `providerMessage`: 6+ digit runs redacted, data URLs and base64 blobs removed, capped at 200 characters. Both are written to the `pro.liveness.failed` audit row; `result.message` uses the same sanitizer.
+- `provider_reject` gets its own copy, with no lighting or camera advice.
+- Each failure writes one `serverLogger.warn("liveness.provider_failed")` line: reason, code, status and check mode only.
+
+Code: R1–R5 pass in the [JSON guide](review-guides/face-verify-provider-diagnostics.json). The 8 new tests fail on the pre-change source. Full local run: 3,193 tests pass. The only failure, in the test run and in the typecheck, is `shop-sql.pglite.test.ts`, because `@electric-sql/pglite` is missing locally. Lint is clean on the touched paths. Remaining code: commit, CI, independent review. Optional follow-ups: do not count provider or configuration refusals against the attempt budget; report the face-check configuration in `/api/health`.
+
+External, all pending:
+- H1: set the missing variable on Vercel dev and redeploy.
+- H2: phone smoke test passes on dev.o-n-a.io.
+- H3: production Prembly variables match dev.
+- H4: a real failure shows `httpStatus` and `providerMessage` in the audit.
+
 ## Admin shop catalog create UI (2026-11-28)
 
 Approved scope: [review guide](review-guides/admin-shop-catalog.md). `/admin/shop` was a placeholder after the Products Hub was removed; `POST /api/admin/shop/products` still existed. Restored a Catalog tab with list, filters, + New product form, and edit drawer (meta/price/stock/image) on existing APIs. Orders tab keeps a placeholder. Nav/guide copy updated.

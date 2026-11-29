@@ -5,6 +5,7 @@ import {
   normalizeConfidence,
   readConfidence,
   readFaceData,
+  sanitizeProviderText,
   userMessageForFaceFail,
   verifyFaceWithPrembly,
 } from "../face-check";
@@ -105,12 +106,40 @@ describe("verifyFaceWithPrembly", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it("keeps HTTP status apart from response_code and records sanitized provider text", async () => {
+    reply(200, { status: false, response_code: "01", detail: `Record not found for ${NIN}` });
+    const r = await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN });
+    expect(r).toMatchObject({
+      ok: false,
+      code: "01",
+      httpStatus: 200,
+      reason: "provider_reject",
+      confidence: null,
+      providerMessage: "Record not found for [redacted]",
+    });
+    expect(JSON.stringify(r)).not.toContain(NIN);
+  });
+
+  it("records the HTTP status of a non-JSON refusal and no provider text", async () => {
+    fetchMock.mockResolvedValueOnce(new Response("Not Found", { status: 404 }));
+    const r = await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN });
+    expect(r).toMatchObject({
+      ok: false,
+      code: "404",
+      httpStatus: 404,
+      reason: "provider_reject",
+      providerMessage: null,
+    });
+  });
+
   it("reports a network failure as an outage code", async () => {
     fetchMock.mockRejectedValueOnce(new Error("boom"));
     expect(await verifyFaceWithPrembly({ imageBase64: IMG, nin: NIN })).toMatchObject({
       ok: false,
       code: "NETWORK",
       reason: "network",
+      httpStatus: null,
+      providerMessage: null,
     });
   });
 
@@ -194,6 +223,37 @@ describe("face payload helpers", () => {
     expect(userMessageForFaceFail("match_failed")).toMatch(/NIN photo/i);
     expect(userMessageForFaceFail("capture_quality")).toMatch(/good light/i);
     expect(userMessageForFaceFail("low_confidence")).toMatch(/Hold still/i);
+  });
+
+  it("userMessageForFaceFail gives no capture advice for a provider refusal", () => {
+    const msg = userMessageForFaceFail("provider_reject");
+    expect(msg).not.toMatch(/light|camera/i);
+    expect(msg).toMatch(/NIN/);
+    expect(msg).not.toBe(userMessageForFaceFail("capture_quality"));
+  });
+});
+
+describe("sanitizeProviderText", () => {
+  it("redacts ID numbers, spaced or not", () => {
+    expect(sanitizeProviderText(`NIN ${NIN} not found`)).toBe("NIN [redacted] not found");
+    expect(sanitizeProviderText("NIN 1234 5678 901 bad")).toBe("NIN [redacted] bad");
+    expect(sanitizeProviderText("code 01, retry in 30s")).toBe("code 01, retry in 30s");
+  });
+
+  it("removes data URLs and base64-like blobs", () => {
+    const out = sanitizeProviderText(`bad image data:image/jpeg;base64,${IMG} and ${IMG.slice(0, 60)}`);
+    expect(out).toBe("bad image [removed] and [removed]");
+    expect(out).not.toContain(IMG.slice(0, 20));
+  });
+
+  it("collapses whitespace, caps length and returns null for no text", () => {
+    expect(sanitizeProviderText("  a \n\t b  ")).toBe("a b");
+    const long = sanitizeProviderText("word ".repeat(100));
+    expect(long!.length).toBe(200);
+    expect(long!.endsWith("…")).toBe(true);
+    expect(sanitizeProviderText("   ")).toBeNull();
+    expect(sanitizeProviderText(undefined)).toBeNull();
+    expect(sanitizeProviderText(42)).toBeNull();
   });
 });
 
