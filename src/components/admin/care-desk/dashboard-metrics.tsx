@@ -91,7 +91,7 @@ export function DashboardMetrics({ dash, board }: DashboardMetricsProps) {
     {
       label: "REVENUE (N)",
       value: formatValue(dash.revenueNgn, true),
-      href: "/admin/payments/control-center",
+      href: "/admin/payments/manage",
     },
     {
       label: "DISPUTES",

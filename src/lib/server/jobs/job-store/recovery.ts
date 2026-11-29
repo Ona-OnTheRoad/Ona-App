@@ -1,5 +1,6 @@
 import "server-only";
 import type { JobRecord } from "@/lib/jobs/types";
+import { isPayoutOnHold } from "@/lib/jobs/constants";
 import { nowIso } from "./mappers";
 import { persist } from "./cache";
 
@@ -9,6 +10,9 @@ export function canRecoverReleaseFromJob(job: {
   escrowStatus?: string | null;
 }): boolean {
   if (job.releasedAt || job.status === "released") return false;
+  // Payout already failed/suspended and waits for an admin: background sweeps
+  // must not keep re-calling the Transfer API (admin retry/force still works).
+  if (isPayoutOnHold(job)) return false;
   if (job.status === "satisfied") return true;
   if (job.escrowStatus === "release_pending") return true;
   return job.escrowStatus === "pending_settlement";

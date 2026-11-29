@@ -57,4 +57,13 @@ describe("canRecoverReleaseFromJob payout must wait for customer release", () =>
       }),
     ).toBe(false);
   });
+
+  it("leaves a payout on hold to the admin (no background re-attempts)", () => {
+    expect(
+      canRecoverReleaseFromJob({
+        status: "satisfied",
+        escrowStatus: "payout_on_hold",
+      }),
+    ).toBe(false);
+  });
 });
