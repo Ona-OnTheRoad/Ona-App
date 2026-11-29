@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { toastError } from "@/lib/toast";
+import { toastError, toastSuccess } from "@/lib/toast";
 import { AdminShell } from "@/components/admin/admin-shell";
 import { useAdminGate } from "@/components/admin/use-admin-gate";
 import { ProsStatCards } from "@/components/admin/pros/pros-stat-cards";
@@ -29,14 +29,25 @@ export default function AdminProsHubPage() {
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const usersRes = await api<{ users: ProRow[] }>(
-        "/api/admin/users?role=repair_pro",
-        { cache: "no-store" },
+      const [usersRes, poolRes] = await Promise.all([
+        api<{ users: ProRow[] }>("/api/admin/users?role=repair_pro", {
+          cache: "no-store",
+        }),
+        api<{ active: string[] }>("/api/admin/express-pool", {
+          cache: "no-store",
+        }),
+      ]);
+
+      const poolSet = new Set(
+        poolRes?.ok && Array.isArray(poolRes.data?.active)
+          ? poolRes.data.active
+          : [],
       );
 
       if (usersRes.ok && usersRes.data?.users) {
@@ -51,6 +62,7 @@ export default function AdminProsHubPage() {
             ? "Inactive"
             : u.repair_pro_profiles?.status || "—",
           verified: Boolean(u.repair_pro_profiles?.verified),
+          inExpressPool: poolSet.has(u.id),
         }));
         setPros(mappedPros);
 
@@ -81,6 +93,36 @@ export default function AdminProsHubPage() {
   useEffect(() => {
     if (ready) void load();
   }, [ready, load]);
+
+  /** Add / remove one pro from Ona's Express pool, then reflect it in the row. */
+  const toggleExpress = useCallback(
+    async (id: string, next: boolean) => {
+      setTogglingId(id);
+      try {
+        const res = await api<{ proId: string; active: boolean }>(
+          "/api/admin/express-pool",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ proId: id, active: next }),
+          },
+        );
+        if (res.ok) {
+          setPros((prev) =>
+            prev.map((p) => (p.id === id ? { ...p, inExpressPool: next } : p)),
+          );
+          toastSuccess(
+            next ? "Added to Ona Express pool" : "Removed from Ona Express pool",
+          );
+        } else {
+          toastError(res.message || "Could not update the Express pool");
+        }
+      } finally {
+        setTogglingId(null);
+      }
+    },
+    [api],
+  );
 
   const failure = Boolean(gateError) || loadFailed;
 
@@ -121,6 +163,8 @@ export default function AdminProsHubPage() {
         totalPages={totalPages}
         onPageChange={setCurrentPage}
         onRefresh={() => void load()}
+        onToggleExpress={(id, next) => void toggleExpress(id, next)}
+        togglingId={togglingId}
       />
     </AdminShell>
   );

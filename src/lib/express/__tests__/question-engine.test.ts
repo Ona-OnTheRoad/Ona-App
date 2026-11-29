@@ -9,13 +9,15 @@ import {
 import {
   expressBaseFeeMajor,
   expressAssignedTitle,
+  EXPRESS_TRADES,
   isExpressTrade,
   isValidScheduleTime,
 } from "@/lib/express/pricing";
+import { EXPRESS_GROUPS } from "@/lib/express/groups";
 
-function answer(path: string[]): Record<string, string> {
+function answerFrom(rootScreen: string, path: string[]): Record<string, string> {
   const answers: Record<string, string> = {};
-  let id = "main";
+  let id = rootScreen;
   for (const optionId of path) {
     const screen = EXPRESS_SCREENS[id];
     const opt = screen?.options?.find((o) => o.id === optionId);
@@ -28,6 +30,10 @@ function answer(path: string[]): Record<string, string> {
   return answers;
 }
 
+function answer(path: string[]): Record<string, string> {
+  return answerFrom("main", path);
+}
+
 describe("express pricing", () => {
   it("charges ₦20,000 base for Mechanic and ₦15,000 for every other trade", () => {
     expect(expressBaseFeeMajor("mechanic")).toBe(20000);
@@ -38,6 +44,12 @@ describe("express pricing", () => {
     expect(expressBaseFeeMajor("electrical")).toBe(15000);
     expect(expressBaseFeeMajor("diagnostics")).toBe(15000);
     expect(expressBaseFeeMajor("vulcanizer")).toBe(15000);
+    expect(expressBaseFeeMajor("carpenter")).toBe(15000);
+    expect(expressBaseFeeMajor("plumber")).toBe(15000);
+    expect(expressBaseFeeMajor("painter")).toBe(15000);
+    expect(expressBaseFeeMajor("solar")).toBe(15000);
+    expect(expressBaseFeeMajor("generator")).toBe(15000);
+    expect(expressBaseFeeMajor("fashion")).toBe(15000);
   });
 
   it("validates the 1-week scheduling window", () => {
@@ -56,6 +68,12 @@ describe("express pricing", () => {
   it("titles the assignment screen per trade", () => {
     expect(expressAssignedTitle("mechanic")).toBe("Mechanic Assigned");
     expect(expressAssignedTitle("diagnostics")).toBe("Scan Expert Assigned");
+    expect(expressAssignedTitle("carpenter")).toBe("Carpenter Assigned");
+    expect(expressAssignedTitle("plumber")).toBe("Plumber Assigned");
+    expect(expressAssignedTitle("painter")).toBe("Painter Assigned");
+    expect(expressAssignedTitle("solar")).toBe("Solar Expert Assigned");
+    expect(expressAssignedTitle("generator")).toBe("Generator Expert Assigned");
+    expect(expressAssignedTitle("fashion")).toBe("Fashion Designer Assigned");
   });
 });
 
@@ -256,7 +274,56 @@ describe("express question engine", () => {
         }
       }
     }
-    expect(isExpressTrade("mechanic")).toBe(true);
-    expect(isExpressTrade("plumber")).toBe(false);
+    for (const trade of EXPRESS_TRADES) {
+      expect(isExpressTrade(trade)).toBe(true);
+    }
+    expect(isExpressTrade("plumber")).toBe(true);
+    expect(isExpressTrade("solar")).toBe(true);
+    expect(isExpressTrade("fashion")).toBe(true);
+    expect(isExpressTrade("unknown")).toBe(false);
+  });
+
+  it("supports Home & Building, Power, and Personal groups end-to-end", () => {
+    expect(EXPRESS_GROUPS).toHaveLength(4);
+    for (const g of EXPRESS_GROUPS) {
+      expect(getExpressScreen(g.rootScreen)).toBeDefined();
+      expect(g.needsVehicle).toBe(g.id === "vehicle");
+    }
+
+    const carpenterAns = answerFrom("home_main", ["home-wood", "new-furniture"]);
+    expect(detectExpressTrade(carpenterAns, "home")).toBe("carpenter");
+    expect(composeExpressProblem(carpenterAns)).toContain("Build new furniture");
+
+    expect(
+      detectExpressTrade(answerFrom("home_main", ["home-water", "leak"]), "home"),
+    ).toBe("plumber");
+    expect(
+      detectExpressTrade(answerFrom("home_main", ["home-paint", "interior"]), "home"),
+    ).toBe("painter");
+
+    expect(
+      detectExpressTrade(
+        answerFrom("power_main", ["power-solar", "not-charging"]),
+        "power",
+      ),
+    ).toBe("solar");
+    expect(
+      detectExpressTrade(
+        answerFrom("power_main", ["power-generator", "wont-start"]),
+        "power",
+      ),
+    ).toBe("generator");
+
+    expect(
+      detectExpressTrade(answerFrom("personal_main", ["new-outfit"]), "personal"),
+    ).toBe("fashion");
+    expect(
+      detectExpressTrade(answerFrom("personal_main", ["alteration"]), "personal"),
+    ).toBe("fashion");
+
+    // Group-scoped fallback never drops into vehicle trades
+    expect(detectExpressTrade({}, "home")).toBe("carpenter");
+    expect(detectExpressTrade({}, "power")).toBe("solar");
+    expect(detectExpressTrade({}, "personal")).toBe("fashion");
   });
 });

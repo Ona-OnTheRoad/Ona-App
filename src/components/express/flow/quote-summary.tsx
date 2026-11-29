@@ -8,7 +8,7 @@ type Props = { theme: ExpressTheme; quote: Quote };
 
 export function QuoteSummary({ theme, quote }: Props) {
   const { ink, muted } = theme;
-  const tradeName = TRADE_LABEL[quote.trade] ?? "Mechanic";
+  const tradeName = TRADE_LABEL[quote.trade] ?? "Professional";
 
   return (
     <div className="flex flex-col gap-2 pt-1">

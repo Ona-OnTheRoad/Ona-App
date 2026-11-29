@@ -126,7 +126,12 @@ export function useExpressEntry({
         if (!cancelled) {
           setAssignedPro({
             name: json.data.assignedProName ?? "",
+            // Prefer the trade the server booked; fall back to the return URL.
             trade:
+              (typeof json.data.trade === "string" &&
+              isExpressTrade(json.data.trade)
+                ? json.data.trade
+                : null) ??
               (tradeParam && isExpressTrade(tradeParam) ? tradeParam : null) ??
               "mechanic",
             requestId,

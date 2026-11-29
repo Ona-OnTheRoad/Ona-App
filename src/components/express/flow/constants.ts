@@ -9,6 +9,12 @@ export const TRADE_LABEL: Record<string, string> = {
   body: "Body expert",
   electrical: "Auto electrician",
   diagnostics: "Scan expert",
+  carpenter: "Carpenter",
+  plumber: "Plumber",
+  painter: "Painter",
+  solar: "Solar expert",
+  generator: "Generator expert",
+  fashion: "Fashion designer",
 };
 
 export const URGENCY_OPTIONS = [
