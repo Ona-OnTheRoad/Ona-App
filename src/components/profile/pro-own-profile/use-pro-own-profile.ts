@@ -1,5 +1,6 @@
 "use client";
 
+import { toastError } from "@/lib/toast";
 import { useMemo, useRef, useState } from "react";
 import { useAccessToken } from "@/components/profile/shared/use-access-token";
 import { primarySkill } from "@/components/profile/pro-own-profile/helpers";
@@ -116,7 +117,10 @@ export function useProOwnProfile() {
   const toggleLive = async () => {
     setLiveBusy(true);
     try {
-      await setProLive(!proLive);
+      const err = await setProLive(!proLive);
+      if (err) toastError(err);
+    } catch {
+      toastError("Could not update Live status. Check your connection and GPS permission.");
     } finally {
       setLiveBusy(false);
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AlertCircle, Camera, ChevronRight, Loader2 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { AvatarFileInput } from "@/components/profile/shared/avatar-picker";
@@ -9,6 +9,7 @@ import { avatarInitials } from "@/lib/brand";
 import { formatProSkill } from "@/lib/pro-service-id";
 import { memberSinceLabel } from "@/lib/profile-system";
 import { useApp } from "@/lib/store";
+import { toastError, toastSuccess } from "@/lib/toast";
 
 interface ProPersonalInfoCardProps {
   userProfile: UserProfile;
@@ -26,6 +27,29 @@ export function ProPersonalInfoCard({
 }: ProPersonalInfoCardProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const { proLive, setProLive, proServices } = useApp();
+  const [liveBusy, setLiveBusy] = useState(false);
+  const [liveErr, setLiveErr] = useState<string | null>(null);
+  // setProLive returns the reason it refused (not approved yet, no GPS, ...).
+  // Swallowing it made the button look dead, so always surface it.
+  const toggleLive = async () => {
+    setLiveBusy(true);
+    setLiveErr(null);
+    try {
+      const err = await setProLive(!proLive);
+      if (err) {
+        setLiveErr(err);
+        toastError(err);
+      } else {
+        toastSuccess(!proLive ? "You are now online" : "You are now offline");
+      }
+    } catch {
+      const msg = "Could not update Live status. Check your connection and GPS permission.";
+      setLiveErr(msg);
+      toastError(msg);
+    } finally {
+      setLiveBusy(false);
+    }
+  };
   const avatarUrl = userProfile.avatarUrl?.trim() || undefined;
   const name = userProfile.fullName || "Service Pro";
   const proTrade = formatProSkill(
@@ -244,15 +268,27 @@ export function ProPersonalInfoCard({
       <div className="pt-2 pb-4">
         <button
           type="button"
-          onClick={() => void setProLive(!proLive)}
-          className={`flex h-12 w-full items-center justify-center rounded-ona-card font-bold text-sm transition active:scale-[0.99] cursor-pointer ${
+          disabled={liveBusy}
+          onClick={() => void toggleLive()}
+          className={`flex h-12 w-full items-center justify-center rounded-ona-card font-bold text-sm transition active:scale-[0.99] cursor-pointer disabled:opacity-60 ${
             proLive
               ? "border border-brand bg-ona-surface text-brand"
               : "bg-brand hover:bg-[#e85a26] text-white shadow-xs"
           }`}
         >
-          {proLive ? "Go Offline" : "Go online"}
+          {liveBusy ? (
+            <Loader2 className="h-5 w-5 animate-spin" aria-label="Updating" />
+          ) : proLive ? (
+            "Go Offline"
+          ) : (
+            "Go online"
+          )}
         </button>
+        {liveErr ? (
+          <p role="alert" className="mt-2 text-center text-xs font-medium text-amber-700 dark:text-amber-400">
+            {liveErr}
+          </p>
+        ) : null}
       </div>
     </div>
   );
