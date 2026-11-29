@@ -90,7 +90,8 @@ const bodySchema = z.object({
   bankAccountName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
   bankCode: z.string().optional(),
-  password: z.string().min(6).optional(),
+  // password is intentionally not accepted here: changing it needs the policy and
+  // re-auth in /api/auth/update-password and /api/security/action.
   // faceLivenessVerified is intentionally not accepted: only the server's
   // provider check in /api/liveness/verify may set Tier 3 liveness.
   phoneVerified: z.boolean().optional(),
@@ -494,19 +495,6 @@ export async function POST(req: Request) {
     const gRes = await persistGuarantor(admin, userId, b.guarantor);
     if (!gRes.ok) {
       return apiFail(gRes.error, 500);
-    }
-  }
-
-  if (b.password) {
-    try {
-      const { error: pwdErr } = await admin.auth.admin.updateUserById(userId, {
-        password: b.password,
-      });
-      if (pwdErr) {
-        console.error("password update failed", pwdErr.message);
-      }
-    } catch (e) {
-      console.error("password update exception", e);
     }
   }
 

@@ -6,7 +6,10 @@ import {
   getEscrowByRequest,
   updateEscrow,
 } from "@/lib/server/payments/escrow-store";
-import { attemptProPayout } from "@/lib/server/payments/payout-settlement";
+import {
+  attemptProPayout,
+  isJobBlockedFromRelease,
+} from "@/lib/server/payments/payout-settlement";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -48,6 +51,14 @@ export async function POST(req: Request) {
       payment.escrowStatus !== "pending_settlement"
     ) {
       return apiFail("Escrow is not held cannot release", 400, "not_held");
+    }
+
+    if (await isJobBlockedFromRelease(requestId)) {
+      return apiFail(
+        "Payment cannot be released while this job is disputed, cancelled or refunded.",
+        409,
+        "release_blocked",
+      );
     }
 
     const now = new Date().toISOString();

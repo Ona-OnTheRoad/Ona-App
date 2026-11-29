@@ -18,6 +18,10 @@ vi.mock("@/lib/server/payments/escrow-store", () => ({
   createEscrowPayment: vi.fn(),
 }));
 
+vi.mock("@/lib/server/jobs/job-store", () => ({
+  getJob: vi.fn(),
+}));
+
 vi.mock("@/lib/server/payments/providers", () => ({
   initCharge: vi.fn(),
 }));
@@ -31,7 +35,9 @@ import {
 } from "@/lib/server/payments/bank-lookup";
 import { createEscrowPayment } from "@/lib/server/payments/escrow-store";
 import { initCharge } from "@/lib/server/payments/providers";
+import { getJob } from "@/lib/server/jobs/job-store";
 import { POST } from "@/app/api/payments/init/route";
+const getJobMock = vi.mocked(getJob);
 
 const requireUserMock = vi.mocked(requireUser);
 const isSupabaseAdminConfiguredMock = vi.mocked(isSupabaseAdminConfigured);
@@ -66,6 +72,11 @@ const baseBody = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getJobMock.mockResolvedValue({
+    id: "req-1",
+    motoristId: "motorist-1",
+    repairProId: "pro-1",
+  } as never);
   isSupabaseAdminConfiguredMock.mockReturnValue(true);
   loadMotoristBankCodeMock.mockResolvedValue("058");
   loadProBankCodeMock.mockResolvedValue("044");
@@ -126,6 +137,33 @@ describe("POST /api/payments/init", () => {
 
     const res = await POST(req(baseBody));
     expect(res.status).toBe(403);
+  });
+
+  it("refuses to touch a job that belongs to someone else (cannot supersede their checkout)", async () => {
+    requireUserMock.mockResolvedValue(authOk("motorist-1"));
+    getJobMock.mockResolvedValue({
+      id: "req-1",
+      motoristId: "victim-9",
+      repairProId: "pro-1",
+    } as never);
+
+    const res = await POST(req(baseBody));
+    expect(res.status).toBe(403);
+    expect(createEscrowPaymentMock).not.toHaveBeenCalled();
+  });
+
+  it("404s for an unknown job and 409s when the Pro is not the one on the job", async () => {
+    requireUserMock.mockResolvedValue(authOk("motorist-1"));
+    getJobMock.mockResolvedValueOnce(null as never);
+    expect((await POST(req(baseBody))).status).toBe(404);
+
+    getJobMock.mockResolvedValueOnce({
+      id: "req-1",
+      motoristId: "motorist-1",
+      repairProId: "other-pro",
+    } as never);
+    expect((await POST(req(baseBody))).status).toBe(409);
+    expect(createEscrowPaymentMock).not.toHaveBeenCalled();
   });
 
   it("rejects a body missing required fields", async () => {

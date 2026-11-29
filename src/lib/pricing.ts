@@ -48,7 +48,10 @@ export function splitServiceChargeMinor(amountMinor: number): {
   platformFeeMinor: number;
   vatMinor: number;
 } {
-  const total = Math.max(0, Math.round(amountMinor));
+  // NaN / ±Infinity would poison every figure (Math.max(0, NaN) is NaN), so treat as 0.
+  const total = Number.isFinite(amountMinor)
+    ? Math.max(0, Math.round(amountMinor))
+    : 0;
   const platformFeeMinor = Math.round(
     (total * PLATFORM_COMMISSION_PERCENT) / 100,
   );
@@ -74,8 +77,12 @@ export function buildCustomerChargeMajor(
   proPayoutMajor: number;
   onaKeepMajor: number;
 } {
-  const labour = Math.max(0, Number(labourMajor) || 0);
-  const callout = Math.max(0, Number(calloutMajor) || 0);
+  const finiteOrZero = (v: unknown) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(0, n) : 0;
+  };
+  const labour = finiteOrZero(labourMajor);
+  const callout = finiteOrZero(calloutMajor);
   const totalMinor = Math.round((labour + callout) * 100);
   const split = splitServiceChargeMinor(totalMinor);
   return {

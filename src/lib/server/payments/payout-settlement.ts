@@ -1323,6 +1323,30 @@ export async function isJobHeldForDispute(requestId: string): Promise<boolean> {
   }
 }
 
+/**
+ * True when a customer- or pro-driven release must NOT move money: the job is in
+ * dispute/appeal, or it was cancelled, expired or refunded. Fails closed.
+ */
+export async function isJobBlockedFromRelease(
+  requestId: string,
+): Promise<boolean> {
+  if (!isSupabaseAdminConfigured()) return false;
+  try {
+    const sb = createServiceSupabase();
+    const { data } = await sb
+      .from("service_requests")
+      .select("status")
+      .eq("id", requestId)
+      .maybeSingle();
+    const status = String(data?.status ?? "");
+    return ["disputed", "under_appeal", "cancelled", "expired", "refunded"].includes(
+      status,
+    );
+  } catch {
+    return true;
+  }
+}
+
 async function listPendingSettlementDue(
   limit: number,
 ): Promise<EscrowPayment[]> {

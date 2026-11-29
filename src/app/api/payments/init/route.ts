@@ -2,6 +2,7 @@ import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { serverLogger } from "@/lib/server/structured-logger";
 import { requireUser } from "@/lib/server/auth-utils";
+import { getJob } from "@/lib/server/jobs/job-store";
 import {
   buildPricingSnapshot,
   detectCurrency,
@@ -54,6 +55,16 @@ export async function POST(req: Request) {
     const b = parsed.data;
     if (b.motoristId !== auth.userId) {
       return apiFail("You can only init payment for your own jobs", 403);
+    }
+    // The caller must own this exact job, and the Pro must be the one agreed on it.
+    // Without this, anyone could supersede another user's pending checkout.
+    const job = await getJob(b.requestId);
+    if (!job) return apiFail("Job not found", 404, "job_not_found");
+    if (job.motoristId !== auth.userId) {
+      return apiFail("You can only init payment for your own jobs", 403);
+    }
+    if (job.repairProId !== b.repairProId) {
+      return apiFail("This Service Pro is not assigned to the job", 409, "pro_mismatch");
     }
     // Nigerian users always pay in NGN never GBP/USD from browser locale
     const detected = detectCurrency({
