@@ -354,9 +354,14 @@ export async function initCharge(
     return initFlutterwave(input);
   }
 
-  const base =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-    "http://localhost:3000";
+  // Mock checkout lives on the same origin the caller already resolved.
+  const base = (() => {
+    try {
+      return new URL(input.callbackUrl).origin;
+    } catch {
+      return "http://localhost:3000";
+    }
+  })();
   const isShop = input.metadata?.kind === "ona_shop";
   const query = new URLSearchParams({
     ref: input.reference,

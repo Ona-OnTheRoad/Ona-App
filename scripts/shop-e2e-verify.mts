@@ -138,6 +138,7 @@ async function main() {
       userId,
       email,
       customerName: "E2E Verify",
+      appOrigin: process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000",
       idempotencyKey: `shop-checkout-${order1.orderId}`,
     });
     console.log("payment", pay.provider, pay.reference, "amount", pay.amountMinor);

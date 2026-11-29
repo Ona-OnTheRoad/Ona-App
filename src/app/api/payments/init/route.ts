@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
+import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { serverLogger } from "@/lib/server/structured-logger";
 import { requireUser } from "@/lib/server/auth-utils";
 import {
@@ -82,9 +83,7 @@ export async function POST(req: Request) {
     }
 
     const reference = `om_${b.requestId.slice(0, 12)}_${Date.now().toString(36)}`;
-    const appUrl =
-      process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-      "http://localhost:3000";
+    const appUrl = resolveAppOrigin(req);
     const callbackUrl = `${appUrl}/payments/callback?ref=${encodeURIComponent(
       reference,
     )}`;

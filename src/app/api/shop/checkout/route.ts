@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { requireUser } from "@/lib/server/auth-utils";
+import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import {
   getOrCreateCart,
@@ -135,6 +136,7 @@ export async function POST(req: NextRequest) {
       customerName: auth.user.user_metadata?.full_name || null,
       customerPhone: auth.user.phone || null,
       idempotencyKey: `shop-checkout-${order.orderId}`,
+      appOrigin: resolveAppOrigin(req),
     });
 
     return apiOk({

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { apiFail, apiOk } from "@/lib/server/api-json";
+import { resolveAppOrigin } from "@/lib/server/app-origin";
 import { serverLogger } from "@/lib/server/structured-logger";
 import { requireUser } from "@/lib/server/auth-utils";
 import {
@@ -56,10 +57,7 @@ function callbackBase(req: Request, returnOrigin?: string): string {
   if (host && (host.includes("localhost") || host.includes("127.0.0.1"))) {
     return `${proto}://${host.split(",")[0].trim()}`;
   }
-  return (
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-    "http://localhost:3000"
-  );
+  return resolveAppOrigin(req);
 }
 
 async function resolvePayerEmail(

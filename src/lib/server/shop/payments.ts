@@ -22,6 +22,8 @@ export async function createShopPaymentAndInit(opts: {
   customerName?: string | null;
   customerPhone?: string | null;
   idempotencyKey?: string;
+  /** Public origin to send the buyer back to after paying (never localhost on a live deploy). */
+  appOrigin: string;
 }): Promise<{
   paymentId: string;
   reference: string;
@@ -84,9 +86,7 @@ export async function createShopPaymentAndInit(opts: {
   }
 
   const reference = `shop_${opts.orderId.slice(0, 8)}_${Date.now().toString(36)}`;
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
-    "http://localhost:3000";
+  const appUrl = opts.appOrigin.replace(/\/$/, "");
   const callbackUrl = `${appUrl}/shop/checkout/callback?ref=${encodeURIComponent(
     reference,
   )}&order=${encodeURIComponent(opts.orderId)}`;

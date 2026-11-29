@@ -519,7 +519,13 @@ describe("cancelUnpaidOrder (H3)", () => {
 });
 
 describe("createShopPaymentAndInit", () => {
-  const args = { orderId: O, userId: U, email: "a@b.co", idempotencyKey: `shop-checkout-${O}` };
+  const args = {
+    orderId: O,
+    userId: U,
+    email: "a@b.co",
+    idempotencyKey: `shop-checkout-${O}`,
+    appOrigin: "https://ona.example.com",
+  };
   beforeEach(() => {
     providers.initCharge.mockResolvedValue({
       provider: "flutterwave",
@@ -533,6 +539,16 @@ describe("createShopPaymentAndInit", () => {
     const r = await createShopPaymentAndInit(args);
     expect(r).toMatchObject({ reference: "shop_new_ref", authorizationUrl: "https://pay.example/x", amountMinor: 150000 });
     expect(db.tables.shop_payments[0]).toMatchObject({ status: "pending", idempotency_key: args.idempotencyKey });
+  });
+
+  it("sends the buyer back to the LIVE origin it was given, never localhost", async () => {
+    await createShopPaymentAndInit(args);
+    const call = providers.initCharge.mock.calls[0][0] as { callbackUrl: string };
+    expect(call.callbackUrl.startsWith("https://ona.example.com/shop/checkout/callback?")).toBe(true);
+    expect(call.callbackUrl).not.toContain("localhost");
+    await createShopPaymentAndInit({ ...args, idempotencyKey: "other", appOrigin: "https://ona.example.com/" });
+    const second = providers.initCharge.mock.calls[1][0] as { callbackUrl: string };
+    expect(second.callbackUrl).not.toContain("//shop");
   });
 
   it("reuses a still-usable pending payment (double-click safe)", async () => {
