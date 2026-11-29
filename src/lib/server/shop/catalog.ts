@@ -230,10 +230,16 @@ export async function getShopHomeSections(opts?: {
         tradeKey: tradeFilter,
         accountContext: opts?.accountContext,
       });
+  // New arrivals are the genuinely newest products across EVERY trade, so a
+  // product added in any trade shows up right away. (The curated mix above is
+  // only for "popular"; reusing it here hid new products from other trades and
+  // ordered them by trade instead of by date.)
   const newArrivals = isGeneralHome
-    ? await featuredProducts({
-        accountContext: opts?.accountContext,
+    ? await listProducts({
+        limit: 12,
+        status: "active",
         order: "created_at",
+        accountContext: opts?.accountContext,
       })
     : await listProducts({
         limit: 12,

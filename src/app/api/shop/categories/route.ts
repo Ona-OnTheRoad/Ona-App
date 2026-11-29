@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiFail, apiOk } from "@/lib/server/api-json";
+import { apiFail, apiOk, NO_STORE } from "@/lib/server/api-json";
 import {
   getTradeBrowseStart,
   getTradeCategories,
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
             tradeKey: trade,
             parentId: parent === "null" ? null : parent || undefined,
           });
-    return apiOk({ categories: data });
+    return apiOk({ categories: data }, NO_STORE);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Categories failed";
     return apiFail(msg, 500, "SHOP_CATEGORIES_ERROR");

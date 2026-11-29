@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiFail, apiOk } from "@/lib/server/api-json";
+import { apiFail, apiOk, NO_STORE } from "@/lib/server/api-json";
 import { requireUser } from "@/lib/server/auth-utils";
 import { searchShop } from "@/lib/server/shop/search";
 import { isListingStatus } from "@/lib/shop/listing-status";
@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
       accountContext: await resolveAccountContext(req),
       filters,
     });
-    return apiOk(data);
+    return apiOk(data, NO_STORE);
   } catch (e) {
     const msg = e instanceof Error ? e.message : "Search failed";
     return apiFail(msg, 500, "SHOP_SEARCH_ERROR");
