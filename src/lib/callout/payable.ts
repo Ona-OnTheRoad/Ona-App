@@ -70,7 +70,7 @@ export function jobTotalMajor(
   return composeCustomerPayableMajor(Number(labourMajor), quote).totalMajor;
 }
 
-/** Labour charge (existing) + separate call-out. Does not change labour split. */
+/** Labour + payable call-out. Checkout splits 87.5/5/7.5 on this total. */
 export function composeCustomerPayableMajor(
   labourChargeMajor: number,
   quote: CalloutQuote | null | undefined,
