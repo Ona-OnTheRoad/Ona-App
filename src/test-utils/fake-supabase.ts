@@ -114,6 +114,8 @@ export class FakeQuery {
   db: FakeSupabase;
   table: string;
   filters: Array<{ col: string; val: unknown }> = [];
+  neqFilters: Array<{ col: string; val: unknown }> = [];
+  rangeFilters: Array<{ col: string; op: "gte" | "lte"; val: number }> = [];
   notFilters: Array<{ col: string; op: string; val: unknown }> = [];
   likeFilters: Array<{ col: string; pattern: string }> = [];
   isFilters: Array<{ col: string; val: unknown }> = [];
@@ -138,6 +140,19 @@ export class FakeQuery {
   }
   eq(col: string, val: unknown) {
     this.filters.push({ col, val });
+    return this;
+  }
+  /** SQL `col <> val`: rows where col is NULL do not match (like Postgres). */
+  neq(col: string, val: unknown) {
+    this.neqFilters.push({ col, val });
+    return this;
+  }
+  gte(col: string, val: number) {
+    this.rangeFilters.push({ col, op: "gte", val });
+    return this;
+  }
+  lte(col: string, val: number) {
+    this.rangeFilters.push({ col, op: "lte", val });
     return this;
   }
   not(col: string, op: string, val: unknown) {
@@ -182,6 +197,14 @@ export class FakeQuery {
         return false;
       }
     }
+    for (const { col, val } of this.neqFilters) {
+      if (row[col] == null || row[col] === val) return false;
+    }
+    for (const { col, op, val } of this.rangeFilters) {
+      const v = row[col];
+      if (typeof v !== "number") return false; // NULL / non-numeric never match a range
+      if (op === "gte" ? v < val : v > val) return false;
+    }
     for (const nf of this.notFilters) {
       // PostgREST `.not(col, 'is', null)` ⇒ column IS NOT NULL
       if (nf.op === "is" && nf.val === null) {
@@ -220,6 +243,9 @@ export class FakeQuery {
     const out = [...rows];
     for (const { col, asc } of [...this.orderBy].reverse()) {
       out.sort((a, b) => {
+        if (typeof a[col] === "number" && typeof b[col] === "number") {
+          return asc ? (a[col] as number) - (b[col] as number) : (b[col] as number) - (a[col] as number);
+        }
         const av = String(a[col] ?? "");
         const bv = String(b[col] ?? "");
         return asc ? av.localeCompare(bv) : bv.localeCompare(av);

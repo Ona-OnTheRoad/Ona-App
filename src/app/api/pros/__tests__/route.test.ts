@@ -85,6 +85,8 @@ function mockSupabase(pros: unknown[], profiles: unknown[]) {
           select: vi.fn().mockReturnThis(),
           eq: vi.fn().mockReturnThis(),
           neq: vi.fn().mockReturnThis(),
+          gte: vi.fn().mockReturnThis(),
+          lte: vi.fn().mockReturnThis(),
           order: vi.fn().mockReturnThis(),
           limit: vi.fn().mockResolvedValue({ data: pros, error: null }),
         };

@@ -100,3 +100,39 @@ describe("resolveMarketViewer", () => {
     expect(result.trade).toBe(null);
   });
 });
+
+describe("resolveMarketViewer with a user the caller already resolved", () => {
+  const proSb = {
+    from: (t: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () =>
+            t === "repair_pro_profiles"
+              ? { data: { primary_service: "solar" } }
+              : { data: { role: "repair_pro" } },
+        }),
+      }),
+    }),
+  };
+
+  it("does NOT look the user up again, and still scopes a Pro to their trade", async () => {
+    const lookup = vi.spyOn(authUtils, "getUserFromRequest").mockResolvedValue({ id: "other" } as never);
+    const result = await resolveMarketViewer({} as Request, proSb as never, { id: "pro-9" });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(result).toEqual({ userId: "pro-9", trade: "solar" });
+  });
+
+  it("a known guest (null) stays a guest without any lookup", async () => {
+    const lookup = vi.spyOn(authUtils, "getUserFromRequest").mockResolvedValue({ id: "x" } as never);
+    const result = await resolveMarketViewer({} as Request, proSb as never, null);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(result).toEqual({ userId: null, trade: null });
+  });
+
+  it("when no user is passed it still looks the user up (other callers unchanged)", async () => {
+    const lookup = vi.spyOn(authUtils, "getUserFromRequest").mockResolvedValue({ id: "pro-1" } as never);
+    const result = await resolveMarketViewer({} as Request, proSb as never);
+    expect(lookup).toHaveBeenCalledTimes(1);
+    expect(result.userId).toBe("pro-1");
+  });
+});

@@ -39,9 +39,12 @@ export function marketTradeForRole(
 export async function resolveMarketViewer(
   req: Request,
   sb?: SupabaseClient,
+  /** A user the caller already resolved (or `null` for a guest). Skips a second auth lookup. */
+  knownUser?: { id: string } | null,
 ): Promise<{ userId: string | null; trade: ProService | null }> {
   try {
-    const user = await getUserFromRequest(req);
+    const user =
+      knownUser !== undefined ? knownUser : await getUserFromRequest(req);
     if (!user) return { userId: null, trade: null };
     const client = sb ?? createServiceSupabase();
     const { data: profile } = await client

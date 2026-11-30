@@ -8,11 +8,17 @@ import { getMeritScoresForPros } from "@/lib/server/merit/merit-engine";
 import { isProMarketplaceReady } from "@/lib/server/pro-readiness";
 import { isSyntheticAccount } from "@/lib/server/synthetic-accounts";
 import { mapProToTechnician } from "@/lib/supabase/mappers";
+import { latLngBox } from "@/lib/geo-box";
 import { resolveMarketViewer } from "@/lib/server/market-scope";
 import type { ProfileRow, RepairProRow } from "@/lib/supabase/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Widest distance the feed can ever return (see the radius filter below), plus 5% slack. */
+const FEED_BOX_KM = (MAX_RADIUS_KM + 0.75) * 1.05;
+/** Online Pros read from inside that box; the feed then keeps the nearest 40. */
+const FEED_CANDIDATE_LIMIT = 300;
 
 /**
  * Public marketplace feed for Motorists.
@@ -50,7 +56,9 @@ export async function GET(req: Request) {
 
     // Role-aware market: an ACTIVE Service Pro only ever sees their own
     // primary trade's Live pros. Derived from the session not a client param.
-    const marketViewer = await resolveMarketViewer(req, supabase);
+    // Reuse the user we already resolved: a second lookup is a second round trip
+    // to the auth service on every feed refresh.
+    const marketViewer = await resolveMarketViewer(req, supabase, viewer);
     const viewerTrade = marketViewer.trade ?? null;
 
     // Live only not suspended/rejected. Pending+approved both OK when Live.
@@ -89,14 +97,24 @@ export async function GET(req: Request) {
 
     // Live + not suspended/rejected. Tier filter applied in JS so null tier
     // after T2 approve (or lag) still appears when verified/approved.
+    //
+    // Only Pros inside the widest possible radius are read. Before, the 120
+    // best-rated online Pros ANYWHERE were read and the distance filter ran
+    // afterwards, so beyond 120 online Pros a nearby, lower-rated Pro silently
+    // vanished from the customer's feed.
+    const box = latLngBox(userCoords.lat, userCoords.lng, FEED_BOX_KM);
     const prosQuery = supabase
       .from("repair_pro_profiles")
       .select(proColumns)
       .eq("is_online", true)
       .neq("status", "suspended")
       .neq("status", "rejected")
+      .gte("lat", box.minLat)
+      .lte("lat", box.maxLat)
+      .gte("lng", box.minLng)
+      .lte("lng", box.maxLng)
       .order("rating_avg", { ascending: false })
-      .limit(120);
+      .limit(FEED_CANDIDATE_LIMIT);
     if (viewerTrade) prosQuery.eq("primary_service", viewerTrade);
 
     let { data: pros, error } = await prosQuery;
@@ -142,8 +160,12 @@ export async function GET(req: Request) {
         fallbackBuilder = fallbackBuilder.eq("primary_service", viewerTrade);
       }
       const fallback = await fallbackBuilder
+        .gte("lat", box.minLat)
+        .lte("lat", box.maxLat)
+        .gte("lng", box.minLng)
+        .lte("lng", box.maxLng)
         .order("rating_avg", { ascending: false })
-        .limit(80);
+        .limit(FEED_CANDIDATE_LIMIT);
       pros = fallback.data;
       error = fallback.error;
     }
