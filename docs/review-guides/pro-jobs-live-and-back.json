@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "pro-jobs-live-and-back",
+  "title": "Pro Jobs live section + Back to Dashboard",
+  "plan": "docs/review-guides/pro-jobs-live-and-back.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "pro-back-dashboard",
+      "stage": "code",
+      "expectation": "From an active Pro job screen, Back navigates to /dashboard, not /jobs.",
+      "verification": "use-job-flow-controller.ts + unit/regression test if present",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "jobs-ongoing-section",
+      "stage": "code",
+      "expectation": "Pro /jobs lists Ongoing jobs (ONGOING_STATUSES) above Past, each linking to /jobs/[id].",
+      "verification": "pro-jobs-page + jobs-list hook/tests",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "jobs-past-unchanged",
+      "stage": "code",
+      "expectation": "Past section still uses PRO_PAST only; empty state only when Ongoing and Past are both empty.",
+      "verification": "Code review + tests",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "incoming-not-on-jobs",
+      "stage": "code",
+      "expectation": "Pairing Incoming statuses are not added to /jobs; they remain Dashboard Incoming / popup.",
+      "verification": "Code review of status sets used by Jobs live section",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "unit-tests",
+      "stage": "code",
+      "expectation": "Focused tests for Back target and/or Jobs bucketing pass.",
+      "verification": "vitest",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-pro-smoke",
+      "stage": "live",
+      "expectation": "Pro: awaiting-payment job → Back lands Dashboard with Ongoing; Menu → Jobs shows same job and reopens it.",
+      "verification": "Manual Pro session",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Implementation not started — awaiting plan approval."
+    ],
+    "external": [
+      "Live Pro smoke (live-pro-smoke) after ship."
+    ]
+  }
+}

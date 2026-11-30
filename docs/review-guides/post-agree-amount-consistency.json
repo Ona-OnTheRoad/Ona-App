@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "post-agree-amount-consistency",
+  "title": "Post-agree labour + call-out amount consistency",
+  "plan": "docs/review-guides/post-agree-amount-consistency.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "incoming-one-quote",
+      "stage": "code",
+      "expectation": "After labour agreed, incoming card shows JobChargeLines from one live quote; CalloutFeeOnCard only before agree; no invented 0 km fee.",
+      "verification": "Code review of incoming-card.tsx and callout-fee-on-card.tsx",
+      "status": "pass",
+      "evidence": [
+        "incoming-card uses useJobCallout once; JobChargeLines when agreedMajor set; CalloutFeeOnCard only when agreedMajor == null"
+      ]
+    },
+    {
+      "id": "bank-fallback-total",
+      "stage": "code",
+      "expectation": "Bank transfer amount prefers VA → pay API amountMajor → chargeParts.totalMajor before labour-only agreedMajor.",
+      "verification": "build-bank-transfer.test.ts + use-checkout.ts review",
+      "status": "pass",
+      "evidence": [
+        "use-checkout.ts chargeTotal chain; build-bank-transfer tests cover VA prefer and total fallback"
+      ]
+    },
+    {
+      "id": "escrow-total-split",
+      "stage": "code",
+      "expectation": "createPaymentIntent and mockPayJob charge and split with buildCustomerChargeMajor(labour, callout); settlementModel total_split_v1.",
+      "verification": "Code review of payments.ts create/mock paths",
+      "status": "pass",
+      "evidence": [
+        "payable then buildCustomerChargeMajor(labour, callout); proPayoutMinor from pricing only (no callout add-on)"
+      ]
+    },
+    {
+      "id": "release-display-split",
+      "stage": "code",
+      "expectation": "computeReleaseAmounts splits on labour+callout; Pro row label is You receive (87.5%).",
+      "verification": "release-amounts.test.ts + release-split-card.tsx",
+      "status": "pass",
+      "evidence": [
+        "release-amounts.test.ts asserts total split ≠ labour-only + callout pass-through; label updated"
+      ]
+    },
+    {
+      "id": "unit-tests",
+      "stage": "code",
+      "expectation": "Bank-transfer and release-amounts unit tests pass; split-invariants still pass.",
+      "verification": "vitest on those files",
+      "status": "pass",
+      "evidence": [
+        "2026-11-30: vitest 3 files / 20 tests pass"
+      ]
+    },
+    {
+      "id": "live-same-total",
+      "stage": "live",
+      "expectation": "After agree, incoming, checkout, bank VA, and release screens show the same labour+call-out total.",
+      "verification": "Manual agreed job through pay and release UI",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review against the implementation commit."
+    ],
+    "external": [
+      "Live same-total check (live-same-total) still pending."
+    ]
+  }
+}
