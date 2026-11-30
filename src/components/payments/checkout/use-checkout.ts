@@ -251,11 +251,16 @@ export function useCheckout() {
         return;
       }
 
-      // Prefer bank details (any truthy account number)
-      const info = buildBankTransferInfo(
-        res.data.bankTransfer,
-        current.agreedMajor,
-      );
+      // Prefer bank details (any truthy account number).
+      // Amount: VA → pay API total (labour + call-out) → summary charge parts.
+      // Never fall back to labour-only agreedMajor when a full total exists.
+      const chargeTotal =
+        (typeof res.data.amountMajor === "number" && res.data.amountMajor > 0
+          ? res.data.amountMajor
+          : null) ??
+        derived.chargeParts?.totalMajor ??
+        current.agreedMajor;
+      const info = buildBankTransferInfo(res.data.bankTransfer, chargeTotal);
       if (info) {
         setBankPay(info);
         setPhase("bank_pay");
@@ -280,6 +285,7 @@ export function useCheckout() {
     userProfile,
     router,
     resetPayTimerOnCancel,
+    derived.chargeParts?.totalMajor,
   ]);
 
   const cancel = useCheckoutCancel({
