@@ -6,6 +6,14 @@ import { apiCreateJob } from "@/lib/jobs/client";
 import type { JobRecord } from "@/lib/jobs/types";
 import { isJobNewer } from "../job-flow/job-utils";
 import type { JobFlowState } from "./use-job-flow-state";
+import { cancelSearchRequest } from "../job-flow/cancel-search";
+import {
+  consumeNewRequestCancelled,
+  readCreatedNewJobId,
+  readNewRequestPayload,
+  recordNewRequestCreated,
+  resetNewRequestOutcome,
+} from "@/lib/jobs/new-request-session";
 
 interface Args {
   jobId: string;
@@ -74,16 +82,16 @@ export function useJobBootstrap({
   useEffect(() => {
     if (!isNewRequest) return;
     try {
-      const raw = window.sessionStorage.getItem("ona-new-request");
+      const raw = readNewRequestPayload();
       if (!raw) {
         // Already created earlier this session (user refreshed mid-search):
         // point loaders at the real job id.
-        const created = window.sessionStorage.getItem("ona-new-job:new");
+        const created = readCreatedNewJobId();
         if (created) activeJobIdRef.current = created;
         return;
       }
       // A fresh pending request supersedes any previously-created mapping.
-      window.sessionStorage.removeItem("ona-new-job:new");
+      resetNewRequestOutcome();
       const payload = JSON.parse(raw) as Record<string, unknown>;
       const ts = new Date().toISOString();
       const optimistic: JobRecord = {
@@ -128,6 +136,27 @@ export function useJobBootstrap({
     }
   }, [isNewRequest, setJob, jobRef, activeJobIdRef]);
 
+  // The screen adopts a created job only while it is still mounted and the
+  // same user is signed in. Deliberately NOT tied to the auth snapshot-scope
+  // lease: a brief scope change during the multi-second create (role settling
+  // at boot, a session blink) used to drop the real id for good, leaving the
+  // customer on the placeholder while the Pro accepted and offered.
+  const mountedRef = useRef(false);
+  const userRef = useRef(backendUserId);
+  // The create may outlive the scope it started in; commit through the
+  // latest scope's commitJob, not the one captured when it began.
+  const commitJobRef = useRef(commitJob);
+  useEffect(() => {
+    userRef.current = backendUserId;
+    commitJobRef.current = commitJob;
+  }, [backendUserId, commitJob]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   // Background create once auth is ready; swap activeJobIdRef to the real id
   // so the existing poll/loader machinery takes over seamlessly. We stay on
   // /jobs/new swapping the URL mid-search suspends the page (Suspense
@@ -135,83 +164,68 @@ export function useJobBootstrap({
   useEffect(() => {
     if (!isNewRequest) return;
     if (createdNewRef.current) return;
-    const capture = scope.capture();
-    if (!capture) return;
+    // Need a signed-in scope to send the request at all.
+    if (!scope.capture()) return;
+
+    /** Returns false when the create failed and may be retried. */
+    const createAndAdopt = async (): Promise<boolean> => {
+      const raw = readNewRequestPayload();
+      if (!raw) return true;
+      let res: Awaited<ReturnType<typeof apiCreateJob>>;
+      try {
+        res = await apiCreateJob(JSON.parse(raw) as Record<string, unknown>);
+      } catch {
+        res = { ok: false, message: "Could not send your request. Try again." };
+      }
+      if (!res.ok) {
+        // A cancel made while this was in flight has nothing left to cancel.
+        if (consumeNewRequestCancelled()) recordNewRequestCreated(null);
+        if (mountedRef.current) {
+          // Search screen stays visible with the error; Cancel returns home.
+          setErr(res.message || "Could not send your request. Try again.");
+        }
+        return false;
+      }
+      const created = res.data.job;
+      const signedIn = userRef.current;
+      const otherUser = Boolean(signedIn) && signedIn !== created.motoristId;
+      // The job exists on the server now: never resend the payload, and record
+      // the real id so a refresh or a cancel on /jobs/new can find it.
+      recordNewRequestCreated(otherUser ? null : created.id);
+      if (consumeNewRequestCancelled()) {
+        // The customer cancelled the placeholder before we knew the id.
+        void cancelSearchRequest({
+          jobId: created.id,
+          motoristId: created.motoristId,
+        });
+        return true;
+      }
+      if (!mountedRef.current || otherUser) return true;
+      activeJobIdRef.current = created.id;
+      commitJobRef.current(created, true);
+      return true;
+    };
+
     // One-click: don't wait for authReady lag — payload already carries motoristId;
     // server validates JWT on apiCreateJob, and seed job is already painted.
     if (!authReady) {
       // Defer one tick for session to hydrate, but don't block 4s
       const t = window.setTimeout(() => {
-        if (!createdNewRef.current) {
-          createdNewRef.current = true;
-          void (async () => {
-            try {
-              const raw = window.sessionStorage.getItem("ona-new-request");
-              if (!raw) return;
-              const payload = JSON.parse(raw) as Record<string, unknown>;
-              const res = await apiCreateJob(payload);
-              if (!capture.isCurrent()) return;
-              if (!res.ok) {
-                setErr(
-                  res.message || "Could not send your request. Try again.",
-                );
-                createdNewRef.current = false;
-                return;
-              }
-              try {
-                window.sessionStorage.setItem(
-                  "ona-new-job:new",
-                  res.data.job.id,
-                );
-              } catch {}
-              window.sessionStorage.removeItem("ona-new-request");
-              activeJobIdRef.current = res.data.job.id;
-              commitJob(res.data.job, true);
-            } catch {
-              if (!capture.isCurrent()) return;
-              setErr("Could not send your request. Try again.");
-              createdNewRef.current = false;
-            }
-          })();
-        }
+        if (createdNewRef.current) return;
+        createdNewRef.current = true;
+        void createAndAdopt().then((done) => {
+          if (!done) createdNewRef.current = false;
+        });
       }, 400);
       return () => window.clearTimeout(t);
     }
     createdNewRef.current = true;
-    const create = async () => {
-      try {
-        const raw = window.sessionStorage.getItem("ona-new-request");
-        if (!raw) return;
-        const payload = JSON.parse(raw) as Record<string, unknown>;
-        const res = await apiCreateJob(payload);
-        if (!capture.isCurrent()) return;
-        if (!res.ok) {
-          // Search screen stays visible with the error; Cancel returns home.
-          setErr(res.message || "Could not send your request. Try again.");
-          return;
-        }
-        // Record the real id so a refresh on /jobs/new still resolves to the
-        // live job, then hand over to the poll machinery with no URL change.
-        try {
-          window.sessionStorage.setItem("ona-new-job:new", res.data.job.id);
-        } catch {
-          /* ignore */
-        }
-        window.sessionStorage.removeItem("ona-new-request");
-        activeJobIdRef.current = res.data.job.id;
-        commitJob(res.data.job, true);
-      } catch {
-        if (!capture.isCurrent()) return;
-        setErr("Could not send your request. Try again.");
-      }
-    };
-    void create();
+    void createAndAdopt();
   }, [
     scope,
     isNewRequest,
     authReady,
     isAuthenticated,
-    commitJob,
     activeJobIdRef,
     setErr,
   ]);

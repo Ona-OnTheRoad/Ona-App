@@ -6,7 +6,7 @@ import { Minimize2 } from "lucide-react";
 import { JobShell } from "@/components/jobs/job-shell";
 import { OnaRadar, type OnaRadarDot } from "@/components/ui/ona-radar";
 import { useApp } from "@/lib/store";
-import { cancelSearchRequest } from "./cancel-search";
+import { cancelPlaceholderSearch, cancelSearchRequest } from "./cancel-search";
 import { apiPairingSweep } from "@/lib/jobs/client";
 import { BROADCAST_TIERS, broadcastStartedAtMs } from "@/lib/jobs/broadcast-tiers";
 import { useExactCountdown } from "@/lib/jobs/use-exact-countdown";
@@ -109,8 +109,11 @@ export function SearchingScreen({
 
   const cancelSearch = useCallback(
     async (auto: boolean) => {
-      // Pending (/jobs/new) has no server job yet just go home, no CANCEL.
+      // Placeholder (/jobs/new): the server job may already exist, or still be
+      // on its way. Cancel it either way so no Pro is left on a job the
+      // customer can no longer see.
       if (job.id.startsWith("pending-")) {
+        cancelPlaceholderSearch(job.motoristId);
         router.replace("/");
         return;
       }
