@@ -1,34 +1,26 @@
-import type { CalloutQuote } from "@/lib/callout/constants";
 import type { JobRecord } from "@/lib/jobs/types";
 import { formatMoney } from "@/lib/pricing";
 import { useJobCallout } from "@/lib/callout/use-job-callout";
-import { quoteCalloutFeeMajor } from "@/lib/callout/payable";
 import { cn } from "@/lib/utils";
+import { tradeFallbackFee } from "./helpers";
 
-/**
- * Call-out only (before labour is agreed). Never invents a 0 km fallback fee —
- * that disagreed with the later total. Shows the server/live quote fee, or
- * "Calculating…" until one exists.
- */
+/** Per-card concise Base + Call-Out fee. Fetches the locked quote for this
+ * request (or the server estimate while still pairing) and shows the fee
+ * once the quote is available. Refetches when the job status changes so a
+ * restarted search (customer Retry) still surfaces the fee. */
 export function CalloutFeeOnCard({
   job,
   isLight,
-  quote: quoteProp,
 }: {
   job: JobRecord;
   isLight: boolean;
-  /** When the parent already polled, reuse it to avoid a second fetch. */
-  quote?: CalloutQuote | null;
 }) {
-  const { quote: fetched } = useJobCallout(
-    quoteProp === undefined ? job.id : undefined,
-    job.status,
-    job.calloutQuote,
-  );
-  const quote = quoteProp !== undefined ? quoteProp : fetched;
+  const { quote } = useJobCallout(job.id, job.status, job.calloutQuote);
   const ink = isLight ? "text-slate-900" : "text-white";
   const muted = isLight ? "text-slate-500" : "text-white/50";
-  const fee = quoteCalloutFeeMajor(quote);
+  const qFee = Number(quote?.calloutFee);
+  const payable = quote && Number.isFinite(qFee) && qFee > 0 ? qFee : 0;
+  const fee = payable > 0 ? payable : tradeFallbackFee(job.serviceType, quote);
   const currency = quote?.currency || job.currency || "NGN";
   return (
     <div
@@ -39,7 +31,7 @@ export function CalloutFeeOnCard({
     >
       <div className="flex items-baseline justify-between gap-3">
         <span className={cn("text-[11px] font-bold", ink)}>Call Out Fee</span>
-        {fee > 0 ? (
+        {quote ? (
           <span className={cn("text-[11px] font-black tabular-nums", ink)}>
             {formatMoney(fee, currency)}
           </span>

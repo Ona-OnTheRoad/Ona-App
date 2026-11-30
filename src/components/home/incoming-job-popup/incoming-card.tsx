@@ -1,7 +1,6 @@
 import { Loader2 } from "lucide-react";
 import { INCOMING_POPUP_VISIBLE_SEC } from "@/lib/jobs/incoming-popup-timing";
 import type { JobRecord } from "@/lib/jobs/types";
-import { useJobCallout } from "@/lib/callout/use-job-callout";
 import { jobEscrowAmountMinor } from "@/lib/callout/payable";
 import { JobChargeLines } from "@/components/jobs/callout-fee-lines";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -42,13 +41,6 @@ export function IncomingCard({
   const pairingCard = isPairingAlert(job);
   const accepting = acceptingId === job.id;
   const strip = job.photos?.length > 0 ? job.photos : [];
-  // Live quote so Labour + Call-out + Total use the same fee (not a stale embed).
-  const { quote: liveCallout } = useJobCallout(
-    job.id,
-    job.status,
-    job.calloutQuote,
-  );
-  const calloutQuote = liveCallout ?? job.calloutQuote ?? null;
   return (
     <div className="shrink-0 rounded-xl p-2.5" style={{ border: "none" }}>
       <div className="flex items-center gap-2">
@@ -76,7 +68,7 @@ export function IncomingCard({
               <JobChargeLines
                 agreedMajor={job.agreedMajor}
                 amountMinor={jobEscrowAmountMinor(job)}
-                quote={calloutQuote}
+                quote={job.calloutQuote}
                 fallbackQuote={job.calloutQuote}
                 currency={job.currency}
                 ink={isLight ? "text-slate-900" : "text-white"}
@@ -134,11 +126,7 @@ export function IncomingCard({
         </div>
       ) : null}
 
-      {/* Before labour is agreed, call-out alone is fine. After agree,
-          JobChargeLines already shows Labour + Call-out + Total. */}
-      {job.agreedMajor == null ? (
-        <CalloutFeeOnCard job={job} isLight={isLight} quote={calloutQuote} />
-      ) : null}
+      <CalloutFeeOnCard job={job} isLight={isLight} />
 
       <div className="mt-2 flex gap-1.5">
         <button
