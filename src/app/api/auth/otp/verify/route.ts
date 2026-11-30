@@ -2,7 +2,12 @@ import { createHash } from "crypto";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { normalizeNgPhone } from "@/lib/server/africastalking";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
-import { emailOtpKey } from "@/lib/auth/demo-otp";
+import {
+  DEMO_OTP_CODE,
+  emailOtpKey,
+  isDemoOtp,
+  isDemoOtpAllowed,
+} from "@/lib/auth/demo-otp";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
 import { guardOtpVerify } from "@/lib/server/otp/verify-guard";
@@ -40,8 +45,11 @@ export async function POST(req: Request) {
 
   const channel = parsed.data.channel;
   const code = parsed.data.code.replace(/\D/g, "");
+  const demoHint = isDemoOtpAllowed(channel)
+    ? ` or use demo ${DEMO_OTP_CODE}`
+    : "";
   if (code.length < 4) {
-    return apiFail(`Enter the 6-digit code`, 400);
+    return apiFail(`Enter the 6-digit code${demoHint}`, 400);
   }
 
   const supabase = createServiceSupabase();
@@ -100,61 +108,72 @@ export async function POST(req: Request) {
   const throttled = await guardOtpVerify(req, "login", dest);
   if (throttled) return throttled;
 
-  // No demo code: the code must be the one that was really sent.
-  const { data: rows, error } = await supabase
-    .from("phone_otps")
-    .select("*")
-    .eq("phone", dest)
-    .is("consumed_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1);
+  const demoOk = isDemoOtp(code) && isDemoOtpAllowed(channel);
+  let demoUsed = false;
 
-  if (error) return apiFail(error.message, 500);
-  const otp = rows?.[0];
-  if (!otp) {
-    return apiFail("No active code. Tap Send code.", 400);
-  }
-  if (new Date(otp.expires_at).getTime() < Date.now()) {
+  if (demoOk) {
+    demoUsed = true;
     await supabase
       .from("phone_otps")
       .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otp.id);
-    return apiFail(
-      "Code expired. Request a new one.",
-      400,
-      "otp_expired",
-    );
-  }
-  if ((otp.attempts ?? 0) >= 5) {
-    await supabase
+      .eq("phone", dest)
+      .is("consumed_at", null);
+  } else {
+    const { data: rows, error } = await supabase
       .from("phone_otps")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otp.id);
-    return apiFail("Too many attempts. Request a new code.", 429);
-  }
+      .select("*")
+      .eq("phone", dest)
+      .is("consumed_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1);
 
-  // Reserve a guess first: parallel requests cannot exceed the attempt limit.
-  const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, 5);
-  if (!claim.ok) {
-    return apiFail("Too many attempts. Request a new code.", 429);
-  }
+    if (error) return apiFail(error.message, 500);
+    const otp = rows?.[0];
+    if (!otp) {
+      return apiFail(`No active code. Tap Send code${demoHint}.`, 400);
+    }
+    if (new Date(otp.expires_at).getTime() < Date.now()) {
+      await supabase
+        .from("phone_otps")
+        .update({ consumed_at: new Date().toISOString() })
+        .eq("id", otp.id);
+      return apiFail(
+        `Code expired. Request a new one${demoHint}.`,
+        400,
+        "otp_expired",
+      );
+    }
+    if ((otp.attempts ?? 0) >= 5) {
+      await supabase
+        .from("phone_otps")
+        .update({ consumed_at: new Date().toISOString() })
+        .eq("id", otp.id);
+      return apiFail("Too many attempts. Request a new code.", 429);
+    }
 
-  const expected = hashCode(dest, code);
-  if (expected !== otp.code_hash) {
-    const nextAttempts = claim.attempts;
-    return apiFail(
-      nextAttempts >= 4
-        ? "Too many incorrect codes. Please wait before requesting another code."
-        : "Incorrect code. Try again.",
-      401,
-      "otp_invalid",
-      { failedAttempts: nextAttempts, cooldownAfter: 4 },
-    );
-  }
+    // Reserve a guess first: parallel requests cannot exceed the attempt limit.
+    const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, 5);
+    if (!claim.ok) {
+      return apiFail("Too many attempts. Request a new code.", 429);
+    }
 
-  // A correct code works once: a second simultaneous request loses here.
-  if (!(await consumeOtpOnce(supabase, otp.id))) {
-    return apiFail("This code was already used. Request a new one.", 400, "otp_used");
+    const expected = hashCode(dest, code);
+    if (expected !== otp.code_hash) {
+      const nextAttempts = claim.attempts;
+      return apiFail(
+        nextAttempts >= 4
+          ? "Too many incorrect codes. Please wait before requesting another code."
+          : "Incorrect code. Try again.",
+        401,
+        "otp_invalid",
+        { failedAttempts: nextAttempts, cooldownAfter: 4 },
+      );
+    }
+
+    // A correct code works once: a second simultaneous request loses here.
+    if (!(await consumeOtpOnce(supabase, otp.id))) {
+      return apiFail("This code was already used. Request a new one.", 400, "otp_used");
+    }
   }
 
   if (
@@ -378,6 +397,6 @@ export async function POST(req: Request) {
     },
     accountType,
     userProfile: profile,
-    demoUsed: false,
+    demoUsed,
   });
 }

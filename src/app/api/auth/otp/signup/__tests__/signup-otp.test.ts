@@ -131,15 +131,16 @@ describe("POST /api/auth/otp/signup/send", () => {
     expect(rows[1].consumed_at).toBeFalsy();
   });
 
-  it("never reports success when the gateway refuses, and voids the unusable code", async () => {
+  it("falls back to the demo code when the gateway refuses", async () => {
     goLive();
     sms.send.mockResolvedValue({ ok: false, error: "InsufficientBalance", statusCode: 405 });
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("sms_failed");
-    expect(otpRows().every((r) => r.consumed_at)).toBe(true);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
+    expect(otpRows().filter((r) => !r.consumed_at)).toHaveLength(1);
     const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(logged).toContain("InsufficientBalance");
+    expect(logged).toContain("demo_fallback");
     expect(logged).not.toContain("2348031234567");
   });
 
@@ -169,20 +170,18 @@ describe("POST /api/auth/otp/signup/send", () => {
     expect((await call(send, {})).status).toBe(400);
   });
 
-  it("in production without an SMS provider it says so and issues nothing (no dead code boxes)", async () => {
+  it("in production without an SMS provider it stores the demo code", async () => {
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("sms_unavailable");
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
     expect(sms.send).not.toHaveBeenCalled();
-    expect(otpRows()).toHaveLength(0);
+    expect(otpRows().filter((r) => !r.consumed_at)).toHaveLength(1);
   });
 
-  it("the demo override can NOT make signup codes work in production", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("temporary demo mode lets signup codes work without an SMS provider", async () => {
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(503);
-    expect(otpRows()).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect((await call(verify, { phone: PHONE, code: "336699" })).status).toBe(200);
   });
 
   it("does not text a code that could never become a proof (no signing secret)", async () => {
@@ -195,50 +194,50 @@ describe("POST /api/auth/otp/signup/send", () => {
     expect(sms.send).not.toHaveBeenCalled();
   });
 
-  it("answers config problems before touching rate limits or the database", async () => {
+  it("answers proof-secret problems before touching rate limits or the database", async () => {
     limits.block = "signup-otp-";
     seed({ profiles: [{ id: "u1", phone: PHONE }], phone_otps: [] });
+    delete process.env.OTP_PROOF_SECRET;
+    delete process.env.SUPABASE_SERVICE_ROLE_KEY;
     // Unavailable (not 429 / 409): decided from configuration alone.
     expect((await call(send, { phone: PHONE })).status).toBe(503);
   });
 
-  it("in development with no SMS provider it is unavailable: there is no demo code", async () => {
+  it("in development with no SMS provider it stores the demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("sms_unavailable");
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
     expect(sms.send).not.toHaveBeenCalled();
-    expect(otpRows()).toHaveLength(0);
+    expect(otpRows().filter((r) => !r.consumed_at)).toHaveLength(1);
   });
 
-  it("in development a failed SMS is an error, never a demo code", async () => {
+  it("in development a failed SMS falls back to the demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
     goLive();
     sms.send.mockResolvedValue({ ok: false, error: "SMS HTTP 401" });
 
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(502);
-    expect(otpRows().every((r) => r.consumed_at)).toBe(true);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
+    expect(otpRows().filter((r) => !r.consumed_at)).toHaveLength(1);
   });
 
-  it("in development the demo code does not verify a real SMS that went out", async () => {
-    vi.stubEnv("NODE_ENV", "development");
+  it("the temporary demo code verifies even after a real SMS went out", async () => {
     goLive();
-
     expect((await call(send, { phone: PHONE })).status).toBe(200);
     const res = await call(verify, { phone: PHONE, code: "336699" });
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
   });
 
-  it("the demo flag can NOT turn a failed SMS into a demo code in production", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("in production a failed SMS falls back to the demo code", async () => {
     goLive();
     sms.send.mockResolvedValue({ ok: false, error: "InsufficientBalance" });
 
     const res = await call(send, { phone: PHONE });
-    expect(res.status).toBe(502);
-    expect(otpRows().every((r) => r.consumed_at)).toBe(true);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
+    expect(otpRows().filter((r) => !r.consumed_at)).toHaveLength(1);
   });
 });
 
@@ -318,28 +317,20 @@ describe("POST /api/auth/otp/signup/verify", () => {
     expect((await res.json()).error.code).toBe("phone_in_use");
   });
 
-  it("never lets the demo code mint a proof in production, before or after go-live", async () => {
-    // Before go-live (no SMS provider): used to be the dangerous case.
+  it("demo code still needs an open signup code row; with one it mints a proof", async () => {
     const before = await call(verify, { phone: PHONE, code: "336699" });
     expect(before.status).toBe(400);
     expect((await before.json()).error.code).toBe("otp_missing");
-    // Even with the emergency override on.
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
-    expect((await call(verify, { phone: PHONE, code: "336699" })).status).toBe(400);
-    delete process.env.OTP_DEMO_MODE;
-    delete process.env.NEXT_PUBLIC_OTP_DEMO_MODE;
-    // Live, with a real code issued.
     goLive();
     seed({ profiles: [], phone_otps: [otpRow("482913")] });
-    expect((await call(verify, { phone: PHONE, code: "336699" })).status).toBe(401);
+    expect((await call(verify, { phone: PHONE, code: "336699" })).status).toBe(200);
   });
 
-  it("rejects the demo code in development too", async () => {
+  it("accepts the demo code in development when a code row is open", async () => {
     vi.stubEnv("NODE_ENV", "development");
+    seed({ profiles: [], phone_otps: [otpRow("482913")] });
     const res = await call(verify, { phone: PHONE, code: "336699" });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("otp_missing");
+    expect(res.status).toBe(200);
   });
 
   it("fails closed (503) if a proof cannot be signed", async () => {

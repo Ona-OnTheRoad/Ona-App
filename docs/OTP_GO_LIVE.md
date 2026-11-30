@@ -2,20 +2,18 @@
 
 ## How the switch works
 
-Real delivery is **configuration only**, and the demo code is **opt-in** (see `src/lib/auth/demo-otp.ts`
-and `src/lib/server/auth/otp-delivery.ts`). The same rule applies to phone and email.
+**Temporary (2026-11-30):** demo OTP (`336699`) is allowed in every environment, including
+production. Real delivery is still attempted first; on failure or with no provider the send
+stores `336699` and returns success to the client (failure is logged only). See
+`src/lib/auth/demo-otp.ts` and `docs/review-guides/demo-otp-everywhere.md`. Tighten this before
+treating production OTP as locked down.
 
-| State | Code behaviour |
+| State | Code behaviour (temporary) |
 |---|---|
-| Provider configured (`AT_*` / `TERMII_*` for SMS, `RESEND_API_KEY` for email) | A random 6-digit code is sent. |
-| Hosted build (`NODE_ENV=production`, which is every Vercel deployment, previews included), `OTP_DEMO_MODE` / `NEXT_PUBLIC_OTP_DEMO_MODE` `true` | `336699` is accepted at login, and stored when the send fails or there is no provider (staging only). Signup, bank change and contact change never use it on a hosted build. |
-| Hosted build, demo flags unset or `false`, no provider | The send fails with 503 `otp_delivery_unavailable`. No code is issued. |
-| Hosted build, demo flags unset or `false`, provider configured but a send fails | 502 `otp_delivery_failed`. Nothing is stored, so the user's current code is not rotated. |
-| Local `next dev` / tests, flags unset or `true` | `336699` always works. |
-| Local `next dev`, flags `false` | Only the real code works when it is delivered. When the send fails or there is no provider, `336699` is stored instead (logged as `… delivery failed (demo code stored instead)`), so local work is not blocked. |
-
-**Production must not set the demo flags** once real delivery is on: while either is `true` the demo
-code is accepted for any account. Remove both (or set them to `false`) at go-live.
+| Provider configured and send succeeds | A random 6-digit code is sent; `336699` is also still accepted on verify. |
+| Provider configured but send fails | Demo code stored; client still gets success; failure logged (`… demo code stored instead`). |
+| No provider | Demo code stored; client still gets success. |
+| All environments (dev / hosted / production) | Same rules for login, signup, bank change and contact change. |
 
 ### Environment variables (server)
 

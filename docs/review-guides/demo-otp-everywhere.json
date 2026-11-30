@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-otp-everywhere",
+  "title": "Temporary demo OTP allowed in every environment with silent send fallback",
+  "plan": "docs/review-guides/demo-otp-everywhere.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "demo-always-allowed",
+      "stage": "code",
+      "expectation": "isDemoOtpAllowed() and isDemoFallbackAllowed() return true in every environment, including production and for previously dev-only callers.",
+      "verification": "src/lib/auth/__tests__/demo-otp.test.ts",
+      "status": "pass",
+      "evidence": [
+        "src/lib/auth/demo-otp.ts always returns true; src/lib/auth/__tests__/demo-otp.test.ts"
+      ]
+    },
+    {
+      "id": "real-send-preferred",
+      "stage": "code",
+      "expectation": "When a provider is configured and delivery succeeds, a real random code is stored and delivery reports sms/email.",
+      "verification": "Login send route tests and journey happy-path tests.",
+      "status": "pass",
+      "evidence": [
+        "send route + signup/bank/contact happy-path tests still assert delivery sms/email and code !== 336699"
+      ]
+    },
+    {
+      "id": "silent-fallback",
+      "stage": "code",
+      "expectation": "When delivery fails or no provider is configured, send returns 200, stores 336699, and logs the failure without exposing the target or code to the client.",
+      "verification": "Login, signup, change-bank and change-contact send/journey tests.",
+      "status": "pass",
+      "evidence": [
+        "Updated send/journey tests for demo fallback in production and development"
+      ]
+    },
+    {
+      "id": "verify-accepts-demo",
+      "stage": "code",
+      "expectation": "Verify paths accept 336699 (or the real stored code) for login, profile, signup, bank/contact change and identity.",
+      "verification": "Corresponding route/journey tests.",
+      "status": "pass",
+      "evidence": [
+        "signup, change-bank, change-contact and verify-identity journey cases accept 336699"
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Focused OTP-related tests pass.",
+      "verification": "vitest on demo-otp and OTP send/verify/journey files.",
+      "status": "pass",
+      "evidence": [
+        "2026-11-30: vitest 7 files / 182 tests pass (demo-otp + otp send/signup + bank/contact journeys)"
+      ]
+    },
+    {
+      "id": "live-fallback-check",
+      "stage": "live",
+      "expectation": "On a hosted or local run with a failing SMS provider, send succeeds and 336699 verifies.",
+      "verification": "Manual send + verify.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review against the implementation commit.",
+      "Later: remove or re-gate demo OTP once real delivery is reliable."
+    ],
+    "external": [
+      "Live fallback check (live-fallback-check) still pending."
+    ]
+  }
+}

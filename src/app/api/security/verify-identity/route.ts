@@ -8,7 +8,7 @@ import {
   getSupabaseUrl,
   isSupabaseAdminConfigured,
 } from "@/lib/supabase/env";
-import { emailOtpKey } from "@/lib/auth/demo-otp";
+import { emailOtpKey, isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
 import {
   rateLimitAsync,
   rateLimitUnavailableResponse,
@@ -136,19 +136,28 @@ export async function POST(req: Request) {
       return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
     }
 
-    const expected = hashCode(dest, emailCode);
-    if (expected !== otp.code_hash) {
+    const demoOk = isDemoOtp(emailCode) && isDemoOtpAllowed("email");
+    if (demoOk) {
+      results.push({ factor: "email_otp", passed: true });
       await admin
         .from("phone_otps")
-        .update({ attempts: (otp.attempts || 0) + 1 })
+        .update({ consumed_at: new Date().toISOString() })
         .eq("id", otp.id);
-      return apiFail("Email code is incorrect.", 401);
+    } else {
+      const expected = hashCode(dest, emailCode);
+      if (expected !== otp.code_hash) {
+        await admin
+          .from("phone_otps")
+          .update({ attempts: (otp.attempts || 0) + 1 })
+          .eq("id", otp.id);
+        return apiFail("Email code is incorrect.", 401);
+      }
+      results.push({ factor: "email_otp", passed: true });
+      await admin
+        .from("phone_otps")
+        .update({ consumed_at: new Date().toISOString() })
+        .eq("id", otp.id);
     }
-    results.push({ factor: "email_otp", passed: true });
-    await admin
-      .from("phone_otps")
-      .update({ consumed_at: new Date().toISOString() })
-      .eq("id", otp.id);
   } else {
     return apiFail("Email verification code is required.", 400);
   }

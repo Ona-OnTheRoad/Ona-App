@@ -284,12 +284,10 @@ describe("the code step", () => {
     expect(await errCode(other)).toBe("otp_missing");
   });
 
-  it("the demo code is rejected in production, even with the demo flags on", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("the temporary demo code is accepted in production", async () => {
     expect((await send()).status).toBe(200);
     const r = await verify("336699");
-    expect(r.status).toBe(401);
+    expect(r.status).toBe(200);
   });
 
   it("an account with no phone number cannot start (clear message), nothing is sent", async () => {
@@ -313,55 +311,53 @@ describe("the code step", () => {
     expect((await verify(second)).status).toBe(200);
   });
 
-  it("delivery failure: honest 502, and the code the user already holds still works", async () => {
+  it("delivery failure: silent demo fallback, logged server-side", async () => {
     expect((await send()).status).toBe(200);
     const held = lastCode();
     ageLatestCode();
     h.deliver.mockResolvedValueOnce({ ok: false, error: "gateway down" });
     const r = await send();
-    expect(r.status).toBe(502);
-    expect(await errCode(r)).toBe("delivery_failed");
+    expect(r.status).toBe(200);
+    expect((await r.json()).data.delivery).toBe("demo");
     const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(logged).toContain("gateway down");
+    expect(logged).toContain("demo code stored instead");
     expect(logged).not.toContain(held);
-    expect((await verify(held)).status).toBe(200);
+    expect((await verify("336699")).status).toBe(200);
   });
 
-  it("no SMS provider in production: unavailable (503), nothing sent, even with the demo flags on", async () => {
+  it("no SMS provider: stores the demo code and still succeeds", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
     const r = await send();
-    expect(r.status).toBe(503);
-    expect(await errCode(r)).toBe("delivery_unavailable");
+    expect(r.status).toBe(200);
+    expect((await r.json()).data.delivery).toBe("demo");
     expect(h.deliver).not.toHaveBeenCalled();
+    expect((await verify("336699")).status).toBe(200);
   });
 
-  it("in local development with no SMS provider it is unavailable: there is no demo code", async () => {
+  it("in local development with no SMS provider, demo fallback still works", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     vi.stubEnv("NODE_ENV", "development");
     const s = await send();
-    expect(s.status).toBe(503);
-    expect((await verify("336699")).status).not.toBe(200);
+    expect(s.status).toBe(200);
+    expect((await verify("336699")).status).toBe(200);
   });
 
-  it("in local development a failed SMS is a 502, never a stored demo code", async () => {
+  it("in local development a failed SMS falls back to the demo code", async () => {
     vi.stubEnv("NODE_ENV", "development");
     h.deliver.mockResolvedValueOnce({ ok: false, error: "SMS HTTP 401" });
     const s = await send();
-    expect(s.status).toBe(502);
-    expect((await verify("336699")).status).not.toBe(200);
+    expect(s.status).toBe(200);
+    expect((await verify("336699")).status).toBe(200);
   });
 
-  it("in production the demo flag cannot turn a failed SMS into a demo code", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("in production a failed SMS falls back to the demo code", async () => {
     h.deliver.mockResolvedValueOnce({ ok: false, error: "gateway down" });
     const r = await send();
-    expect(r.status).toBe(502);
-    expect((await verify("336699")).status).not.toBe(200);
+    expect(r.status).toBe(200);
+    expect((await verify("336699")).status).toBe(200);
   });
 
   it("per-user and per-IP caps return 429 before any SMS is sent; verify is rate limited too", async () => {

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import {
   rateLimitAsync,
@@ -88,7 +89,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // No demo code: the code must be the one texted to this number.
     const { data: rows, error } = await supabase
       .from("phone_otps")
       .select("*")
@@ -117,20 +117,24 @@ export async function POST(req: Request) {
       await consume();
       return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
     }
-    const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, SIGNUP_OTP_MAX_ATTEMPTS);
-    if (!claim.ok) {
-      return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
-    }
-    if (!sameHash(hashSignupCode(phone, code), String(otp.code_hash))) {
-      const failed = claim.attempts;
-      return apiFail(
-        failed >= SIGNUP_OTP_MAX_ATTEMPTS
-          ? "Too many incorrect codes. Request a new code."
-          : "Incorrect code. Try again.",
-        401,
-        "otp_invalid",
-        { failedAttempts: failed, maxAttempts: SIGNUP_OTP_MAX_ATTEMPTS },
-      );
+
+    const demoOk = isDemoOtp(code) && isDemoOtpAllowed("phone");
+    if (!demoOk) {
+      const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, SIGNUP_OTP_MAX_ATTEMPTS);
+      if (!claim.ok) {
+        return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
+      }
+      if (!sameHash(hashSignupCode(phone, code), String(otp.code_hash))) {
+        const failed = claim.attempts;
+        return apiFail(
+          failed >= SIGNUP_OTP_MAX_ATTEMPTS
+            ? "Too many incorrect codes. Request a new code."
+            : "Incorrect code. Try again.",
+          401,
+          "otp_invalid",
+          { failedAttempts: failed, maxAttempts: SIGNUP_OTP_MAX_ATTEMPTS },
+        );
+      }
     }
     if (!(await consumeOtpOnce(supabase, otp.id))) {
       return apiFail("This code was already used. Request a new one.", 400, "otp_used");
