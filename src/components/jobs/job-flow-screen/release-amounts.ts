@@ -4,8 +4,8 @@ import type { CalloutQuote } from "@/lib/callout/constants";
 import type { JobRecord } from "@/lib/jobs/types";
 
 /**
- * Call-out is added to collection and to the pro payout in full (not
- * split). Labour splits 87.5/5/7.5.
+ * Release display amounts. Split 87.5 / 5 / 7.5 is on TOTAL
+ * (labour + call-out), matching RULES.md and checkout escrow.
  */
 export function computeReleaseAmounts(
   job: JobRecord,
@@ -21,17 +21,14 @@ export function computeReleaseAmounts(
             fromMinorUnits(job.amountMinor, job.currency) - releaseCalloutMajor,
           )
         : null;
-  const releaseTotalMajor =
-    releaseLabourMajor != null
-      ? releaseLabourMajor + releaseCalloutMajor
-      : null;
   const releaseSplit =
     releaseLabourMajor != null
-      ? buildCustomerChargeMajor(releaseLabourMajor)
+      ? buildCustomerChargeMajor(releaseLabourMajor, releaseCalloutMajor)
       : null;
+  const releaseTotalMajor = releaseSplit?.totalMajor ?? null;
   const releaseProMajor =
     releaseSplit != null
-      ? releaseSplit.proPayoutMajor + releaseCalloutMajor
+      ? releaseSplit.proPayoutMajor
       : job.proPayoutMinor != null
         ? fromMinorUnits(job.proPayoutMinor, job.currency)
         : null;

@@ -21,7 +21,7 @@ import { refreshCheckoutSnapshot } from "@/lib/server/payments/checkout-snapshot
 import { confirmJobPayment } from "@/lib/server/payments/confirm-job-payment";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
-import { nowIso, splitMinor } from "./mappers";
+import { nowIso } from "./mappers";
 import { persist } from "./cache";
 import { getJob } from "./reads";
 
@@ -431,13 +431,18 @@ export async function mockPayJob(input: {
     mockQuote = (await estimateCalloutQuote(job, mockQuote)) ?? mockQuote;
   }
   const mockPayable = composeCustomerPayableMajor(job.agreedMajor, mockQuote);
-  const mockLabourMinor = toMinorUnits(job.agreedMajor, job.currency);
-  const amountMinor = toMinorUnits(mockPayable.totalMajor, job.currency);
-  const mockSplit = splitMinor(amountMinor);
-  const calloutMinor = toMinorUnits(mockPayable.calloutMajor, job.currency);
+  const { buildCustomerChargeMajor } = await import("@/lib/pricing");
+  const mockPricing = buildCustomerChargeMajor(
+    mockPayable.labourMajor,
+    mockPayable.calloutMajor,
+  );
+  const mockLabourMinor = toMinorUnits(mockPayable.labourMajor, job.currency);
+  const amountMinor = toMinorUnits(mockPricing.totalMajor, job.currency);
+  const calloutMinor = toMinorUnits(mockPricing.calloutMajor, job.currency);
   const split = {
-    ...mockSplit,
-    proPayoutMinor: mockSplit.proPayoutMinor + calloutMinor,
+    platformFeeMinor: toMinorUnits(mockPricing.platformFeeMajor, job.currency),
+    vatMinor: toMinorUnits(mockPricing.vatMajor, job.currency),
+    proPayoutMinor: toMinorUnits(mockPricing.proPayoutMajor, job.currency),
   };
   const reference = `mock_${job.id.slice(0, 10)}_${Date.now().toString(36)}`;
 
@@ -465,7 +470,7 @@ export async function mockPayJob(input: {
       calloutMajor: mockPayable.calloutMajor,
       vatMinor: split.vatMinor,
       vatHeldOnFlutterwave: true,
-      settlementModel: "service_only_v2",
+      settlementModel: "total_split_v1",
     },
   });
 
@@ -599,9 +604,8 @@ export async function startJobEscrowPayment(input: {
   const currency: AppCurrency =
     process.env.FLUTTERWAVE_FORCE_NGN === "false" ? payCurrency : "NGN";
 
-  // Customer pays service charge S only. Split: pro 87.5% · Ona 5% · VAT 7.5% on FLW.
-  // FLW collection + payout fees come from Ona's 5% only (Ona absorbs if fees > 5%).
-  // Call-out is a separate line: added to collection and to pro payout, not split.
+  // Customer pays labour + call-out. Split 87.5 / 5 / 7.5 is on that TOTAL
+  // (RULES.md). FLW collection + payout fees come from Ona's 5% only.
   const { buildCustomerChargeMajor } = await import("@/lib/pricing");
   const { getCalloutQuote } = await import("@/lib/server/callout/store");
   const { attachCalloutToRequest, lockCalloutQuote } =
@@ -640,15 +644,17 @@ export async function startJobEscrowPayment(input: {
     return { error: "Job changed while preparing checkout. Check payment status before trying again." };
   }
   job = preparedJob;
-  const pricing = buildCustomerChargeMajor(agreedMajor);
-  const payable = composeCustomerPayableMajor(pricing.totalMajor, calloutQuote);
-  const amountMinor = toMinorUnits(payable.totalMajor, currency);
+  const payable = composeCustomerPayableMajor(agreedMajor, calloutQuote);
+  const pricing = buildCustomerChargeMajor(
+    payable.labourMajor,
+    payable.calloutMajor,
+  );
+  const amountMinor = toMinorUnits(pricing.totalMajor, currency);
   const labourMinor = toMinorUnits(pricing.labourMajor, currency);
-  const calloutMinor = toMinorUnits(payable.calloutMajor, currency);
+  const calloutMinor = toMinorUnits(pricing.calloutMajor, currency);
   const platformFeeMinor = toMinorUnits(pricing.platformFeeMajor, currency);
   const vatMinor = toMinorUnits(pricing.vatMajor, currency);
-  const proPayoutMinor =
-    toMinorUnits(pricing.proPayoutMajor, currency) + calloutMinor;
+  const proPayoutMinor = toMinorUnits(pricing.proPayoutMajor, currency);
   const split = { platformFeeMinor, proPayoutMinor, vatMinor };
   const reference = `ona_${job.id.replace(/-/g, "").slice(0, 12)}_${Date.now().toString(36)}`;
   const sessionEndsAt = new Date(Date.now() + PAYMENT_WINDOW_MS).toISOString();
@@ -712,7 +718,7 @@ export async function startJobEscrowPayment(input: {
       const shortNarration = `Ona escrow · ${proLabel}`.slice(0, 80);
       const customerNote = `For ${proLabel}. Pay into Ona escrow (account below). Funds are released after the job is confirmed. Transfer the exact amount only.`;
       const va = await createFlutterwaveBankTransfer({
-        amountMajor: payable.totalMajor,
+        amountMajor: pricing.totalMajor,
         currency,
         email: input.email,
         customerName: input.customerName || job.motoristName || null,
@@ -803,20 +809,20 @@ export async function startJobEscrowPayment(input: {
         labourOnly: calloutMinor <= 0,
         labourMajor: pricing.labourMajor,
         labourMinor,
-        calloutMajor: payable.calloutMajor,
+        calloutMajor: pricing.calloutMajor,
         calloutMinor,
-        /** Ona 5% of S (gross before FLW fees) settles to Zenith / platform subaccount */
+        /** Ona 5% of total (gross before FLW fees) settles to Zenith / platform subaccount */
         platformFeeMajor: pricing.platformFeeMajor,
         platformFeeMinor,
-        /** VAT 7.5% of S stays on Flutterwave main balance */
+        /** VAT 7.5% of total stays on Flutterwave main balance */
         vatMajor: pricing.vatMajor,
         vatMinor,
         vatHeldOnFlutterwave: true,
-        chargeTotalMajor: payable.totalMajor,
-        /** Pro net 87.5% of labour + 100% of call-out */
-        proPayoutMajor: pricing.proPayoutMajor + payable.calloutMajor,
+        chargeTotalMajor: pricing.totalMajor,
+        /** Pro net 87.5% of (labour + call-out) */
+        proPayoutMajor: pricing.proPayoutMajor,
         proPayoutMinor,
-        settlementModel: "service_only_v2",
+        settlementModel: "total_split_v1",
         platformSubaccount: process.env.FLUTTERWAVE_PLATFORM_SUBACCOUNT || null,
         motoristBankCode,
         proBankCode,
@@ -873,7 +879,7 @@ export async function startJobEscrowPayment(input: {
       /** Native in-app bank transfer (preferred) */
       useInAppBankTransfer: Boolean(bankTransfer),
       bankTransfer,
-      amountMajor: payable.totalMajor,
+      amountMajor: pricing.totalMajor,
       currency,
     };
   } catch (e) {

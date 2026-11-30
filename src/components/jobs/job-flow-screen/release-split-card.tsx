@@ -35,7 +35,7 @@ export function ReleaseSplitCard({
       </p>
       <div className="mt-1">
         {releaseProMajor != null
-          ? row("You receive (87.5% + call-out)", releaseProMajor)
+          ? row("You receive (87.5%)", releaseProMajor)
           : null}
         {releasePlatformMajor != null
           ? row("Ona platform fee · 5%", releasePlatformMajor)
