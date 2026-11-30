@@ -9,41 +9,51 @@
       "id": "pro-back-dashboard",
       "stage": "code",
       "expectation": "From an active Pro job screen, Back navigates to /dashboard, not /jobs.",
-      "verification": "use-job-flow-controller.ts + unit/regression test if present",
-      "status": "pending",
-      "evidence": []
+      "verification": "use-job-flow-controller.ts goJobsList",
+      "status": "pass",
+      "evidence": [
+        "goJobsList pushes /dashboard for repair_pro"
+      ]
     },
     {
       "id": "jobs-ongoing-section",
       "stage": "code",
       "expectation": "Pro /jobs lists Ongoing jobs (ONGOING_STATUSES) above Past, each linking to /jobs/[id].",
-      "verification": "pro-jobs-page + jobs-list hook/tests",
-      "status": "pending",
-      "evidence": []
+      "verification": "pro-jobs-page + OngoingSection + partition-pro-jobs",
+      "status": "pass",
+      "evidence": [
+        "ProJobsPage renders OngoingSection then Past jobs; OngoingSection links /jobs/[id]"
+      ]
     },
     {
       "id": "jobs-past-unchanged",
       "stage": "code",
       "expectation": "Past section still uses PRO_PAST only; empty state only when Ongoing and Past are both empty.",
-      "verification": "Code review + tests",
-      "status": "pending",
-      "evidence": []
+      "verification": "partition-pro-jobs.test.ts + pro-jobs-page",
+      "status": "pass",
+      "evidence": [
+        "partitionProJobs past filter; empty when both lengths 0"
+      ]
     },
     {
       "id": "incoming-not-on-jobs",
       "stage": "code",
       "expectation": "Pairing Incoming statuses are not added to /jobs; they remain Dashboard Incoming / popup.",
-      "verification": "Code review of status sets used by Jobs live section",
-      "status": "pending",
-      "evidence": []
+      "verification": "partition-pro-jobs.test.ts",
+      "status": "pass",
+      "evidence": [
+        "negotiating / waiting_for_pro / reserved omitted from both buckets"
+      ]
     },
     {
       "id": "unit-tests",
       "stage": "code",
       "expectation": "Focused tests for Back target and/or Jobs bucketing pass.",
-      "verification": "vitest",
-      "status": "pending",
-      "evidence": []
+      "verification": "vitest partition-pro-jobs.test.ts",
+      "status": "pass",
+      "evidence": [
+        "2026-12-01: vitest 1 file / 5 tests pass"
+      ]
     },
     {
       "id": "live-pro-smoke",
@@ -56,10 +66,10 @@
   ],
   "remainingWork": {
     "code": [
-      "Implementation not started — awaiting plan approval."
+      "Independent review against the implementation commit."
     ],
     "external": [
-      "Live Pro smoke (live-pro-smoke) after ship."
+      "Live Pro smoke (live-pro-smoke) still pending."
     ]
   }
 }
