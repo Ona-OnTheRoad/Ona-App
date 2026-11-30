@@ -1,4 +1,5 @@
 import "server-only";
+import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { canonicalPhone } from "@/lib/server/phone-match";
@@ -92,22 +93,26 @@ export async function consumeOtpByKey(
     await consume();
     return { ok: false, status: 429, code: "otp_locked", message: "Too many attempts. Request a new code." };
   }
+  const claim = await claimOtpAttempt(sb, otp.id, otp.attempts ?? 0, CHANGE_CONTACT_MAX_ATTEMPTS);
+  if (!claim.ok) {
+    return { ok: false, status: 429, code: "otp_locked", message: "Too many attempts. Request a new code." };
+  }
   const a = Buffer.from(hashChangeContactCode(key, code));
   const b = Buffer.from(String(otp.code_hash));
   if (a.length !== b.length || !timingSafeEqual(a, b)) {
-    const failed = (otp.attempts ?? 0) + 1;
-    await sb.from("phone_otps").update({ attempts: failed }).eq("id", otp.id);
     return {
       ok: false,
       status: 401,
       code: "otp_invalid",
       message:
-        failed >= CHANGE_CONTACT_MAX_ATTEMPTS
+        claim.attempts >= CHANGE_CONTACT_MAX_ATTEMPTS
           ? "Too many incorrect codes. Request a new code."
           : "Incorrect code. Try again.",
     };
   }
-  await consume();
+  if (!(await consumeOtpOnce(sb, otp.id))) {
+    return { ok: false, status: 400, code: "otp_used", message: "This code was already used. Request a new one." };
+  }
   return { ok: true };
 }
 

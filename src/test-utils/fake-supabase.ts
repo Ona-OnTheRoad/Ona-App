@@ -280,6 +280,8 @@ export class FakeQuery {
       }
       if (this.insertRow) {
         const row = { ...this.insertRow };
+        // Mirror the real column default (`attempts integer not null default 0`).
+        if (this.table === "phone_otps" && row.attempts === undefined) row.attempts = 0;
         if (this.conflictKey) {
           const key = this.conflictKey;
           const existing = rows.find((r) => r[key] === row[key]);

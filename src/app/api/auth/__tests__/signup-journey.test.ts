@@ -239,6 +239,25 @@ describe("happy path: verify the number, then sign up", () => {
 });
 
 describe("wrong, expired and abused codes", () => {
+  it("40 guesses fired at the same instant still get only 5 checks, then even the right code is refused", async () => {
+    expect((await sendCode()).status).toBe(200);
+    const good = lastCode();
+    const wrong = good === "111111" ? "222222" : "111111";
+    const results = await Promise.all(Array.from({ length: 40 }, () => verifyCode(wrong)));
+    const checked = results.filter((r) => r.status === 401).length;
+    expect(checked).toBeLessThanOrEqual(5);
+    // The code is locked: the genuine code no longer works either.
+    const afterBurst = await verifyCode(good);
+    expect([400, 429]).toContain(afterBurst.status);
+  });
+
+  it("a correct code submitted twice at once is accepted exactly once", async () => {
+    expect((await sendCode()).status).toBe(200);
+    const good = lastCode();
+    const [a, b, c] = await Promise.all([verifyCode(good), verifyCode(good), verifyCode(good)]);
+    expect([a, b, c].filter((r) => r.status === 200)).toHaveLength(1);
+  });
+
   it("5 wrong guesses lock the code, even the right one is then refused until a new code is sent", async () => {
     expect((await sendCode()).status).toBe(200);
     const good = lastCode();

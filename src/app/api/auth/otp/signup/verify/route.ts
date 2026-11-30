@@ -15,6 +15,7 @@ import {
 import { canonicalPhone } from "@/lib/server/phone-match";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
+import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
 import { formatWait } from "@/lib/format-wait";
 
 export const runtime = "nodejs";
@@ -116,12 +117,12 @@ export async function POST(req: Request) {
       await consume();
       return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
     }
+    const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, SIGNUP_OTP_MAX_ATTEMPTS);
+    if (!claim.ok) {
+      return apiFail("Too many attempts. Request a new code.", 429, "otp_locked");
+    }
     if (!sameHash(hashSignupCode(phone, code), String(otp.code_hash))) {
-      const failed = (otp.attempts ?? 0) + 1;
-      await supabase
-        .from("phone_otps")
-        .update({ attempts: failed })
-        .eq("id", otp.id);
+      const failed = claim.attempts;
       return apiFail(
         failed >= SIGNUP_OTP_MAX_ATTEMPTS
           ? "Too many incorrect codes. Request a new code."
@@ -131,7 +132,9 @@ export async function POST(req: Request) {
         { failedAttempts: failed, maxAttempts: SIGNUP_OTP_MAX_ATTEMPTS },
       );
     }
-    await consume();
+    if (!(await consumeOtpOnce(supabase, otp.id))) {
+      return apiFail("This code was already used. Request a new one.", 400, "otp_used");
+    }
 
     let proof: string;
     try {

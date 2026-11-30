@@ -4,6 +4,8 @@ import { normalizeNgPhone } from "@/lib/server/africastalking";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
 import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { createServiceSupabase } from "@/lib/supabase/server";
+import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
+import { guardOtpVerify } from "@/lib/server/otp/verify-guard";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { profileToUserProfile } from "@/lib/supabase/mappers";
 import type { ProfileRow } from "@/lib/supabase/types";
@@ -95,6 +97,9 @@ export async function POST(req: Request) {
     return apiFail("Could not create login session", 500);
   }
 
+  const throttled = await guardOtpVerify(req, "login", dest);
+  if (throttled) return throttled;
+
   // No demo code: the code must be the one that was really sent.
   const { data: rows, error } = await supabase
     .from("phone_otps")
@@ -128,13 +133,15 @@ export async function POST(req: Request) {
     return apiFail("Too many attempts. Request a new code.", 429);
   }
 
+  // Reserve a guess first: parallel requests cannot exceed the attempt limit.
+  const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, 5);
+  if (!claim.ok) {
+    return apiFail("Too many attempts. Request a new code.", 429);
+  }
+
   const expected = hashCode(dest, code);
   if (expected !== otp.code_hash) {
-    const nextAttempts = (otp.attempts ?? 0) + 1;
-    await supabase
-      .from("phone_otps")
-      .update({ attempts: nextAttempts })
-      .eq("id", otp.id);
+    const nextAttempts = claim.attempts;
     return apiFail(
       nextAttempts >= 4
         ? "Too many incorrect codes. Please wait before requesting another code."
@@ -145,10 +152,10 @@ export async function POST(req: Request) {
     );
   }
 
-  await supabase
-    .from("phone_otps")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("id", otp.id);
+  // A correct code works once: a second simultaneous request loses here.
+  if (!(await consumeOtpOnce(supabase, otp.id))) {
+    return apiFail("This code was already used. Request a new one.", 400, "otp_used");
+  }
 
   if (
     parsed.data.preferType === "motorist" &&

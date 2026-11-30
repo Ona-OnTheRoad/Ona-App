@@ -5,6 +5,8 @@ import { normalizeNgPhone } from "@/lib/server/africastalking";
 import { emailOtpKey } from "@/lib/auth/demo-otp";
 import { phoneOrFilter, phonesMatch } from "@/lib/server/phone-match";
 import { createServiceSupabase } from "@/lib/supabase/server";
+import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
+import { guardOtpVerify } from "@/lib/server/otp/verify-guard";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 
 export const runtime = "nodejs";
@@ -99,6 +101,9 @@ export async function POST(req: Request) {
 
   if (!dest) return apiFail("Invalid target", 400);
 
+  const throttled = await guardOtpVerify(req, "profile", dest);
+  if (throttled) return throttled;
+
   const { data: rows, error } = await supabase
     .from("phone_otps")
     .select("*")
@@ -127,25 +132,24 @@ export async function POST(req: Request) {
     return apiFail("Too many attempts. Request a new code.", 429);
   }
 
+  const claim = await claimOtpAttempt(supabase, otp.id, otp.attempts ?? 0, 5);
+  if (!claim.ok) {
+    return apiFail("Too many attempts. Request a new code.", 429);
+  }
+
   const expected = hashCode(dest, codeClean);
   if (expected !== otp.code_hash) {
-    const nextAttempts = (otp.attempts ?? 0) + 1;
-    await supabase
-      .from("phone_otps")
-      .update({ attempts: nextAttempts })
-      .eq("id", otp.id);
     return apiFail(
-      nextAttempts >= 4
+      claim.attempts >= 4
         ? "Too many incorrect codes. Please wait before requesting another."
         : "Incorrect code. Try again.",
       401,
     );
   }
 
-  await supabase
-    .from("phone_otps")
-    .update({ consumed_at: new Date().toISOString() })
-    .eq("id", otp.id);
+  if (!(await consumeOtpOnce(supabase, otp.id))) {
+    return apiFail("This code was already used. Request a new one.", 400);
+  }
 
   if (channel === "phone") {
     await markPhoneVerified(supabase, dest);
