@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "profile-hydrate-on-login",
+  "title": "Hydrate GET /api/profile after login and on /verify",
+  "plan": "docs/review-guides/profile-hydrate-on-login.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "hydrate-helper",
+      "stage": "code",
+      "expectation": "hydrateSessionProfile force-loads /api/profile and falls back to the login profile on failure or null.",
+      "verification": "src/lib/store/__tests__/hydrate-session-profile.test.ts",
+      "status": "pass",
+      "evidence": [
+        "src/lib/store/hydrate-session-profile.ts; unit tests cover success, null, throw, and primaryAccountType keep"
+      ]
+    },
+    {
+      "id": "password-login-hydrate",
+      "stage": "code",
+      "expectation": "Password login applies the hydrated profile before marking the session ready.",
+      "verification": "Code review of use-sign-in.ts",
+      "status": "pass",
+      "evidence": [
+        "use-sign-in.ts calls hydrateSessionProfile before applySession"
+      ]
+    },
+    {
+      "id": "otp-login-hydrate",
+      "stage": "code",
+      "expectation": "OTP login applies the hydrated profile before marking the session ready.",
+      "verification": "Code review of use-login-otp.ts",
+      "status": "pass",
+      "evidence": [
+        "use-login-otp.ts calls hydrateSessionProfile before applySession"
+      ]
+    },
+    {
+      "id": "verify-screen-refresh",
+      "stage": "code",
+      "expectation": "/verify calls refreshOwnProfile once when authenticated; refresh is local-only and does not loop.",
+      "verification": "Code review of use-verify-identity.ts and use-profile-persistence.ts",
+      "status": "pass",
+      "evidence": [
+        "refreshOwnProfile uses a profile ref + verification fingerprint; /verify mounts with refreshOwnProfile"
+      ]
+    },
+    {
+      "id": "unit-tests",
+      "stage": "code",
+      "expectation": "Hydrate helper unit tests pass.",
+      "verification": "vitest on hydrate-session-profile.test.ts",
+      "status": "pass",
+      "evidence": [
+        "2026-11-30: vitest 1 file / 4 tests pass"
+      ]
+    },
+    {
+      "id": "live-no-refresh",
+      "stage": "live",
+      "expectation": "After login without a hard refresh, the continue-verification banner and /verify tier cards match server verification state.",
+      "verification": "Manual login as a Pro with partial verification.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review against the implementation commit."
+    ],
+    "external": [
+      "Live no-refresh check (live-no-refresh) still pending."
+    ]
+  }
+}
