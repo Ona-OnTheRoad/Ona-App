@@ -36,6 +36,7 @@ export function useVerifyIdentity() {
     completeIdentityVerification,
     verifyCustomerPhoneOtp,
     updateUserProfile,
+    refreshOwnProfile,
   } = useApp();
   const countryIso = useMemo(() => {
     if (userProfile?.identityCountryIso) {
@@ -83,6 +84,20 @@ export function useVerifyIdentity() {
       return;
     }
   }, [isAuthenticated, router]);
+
+  // Login can leave a thin session profile; hydrate once so tier cards match
+  // the server without needing a full page refresh.
+  useEffect(() => {
+    if (!isAuthenticated || !backendUserId) return;
+    let cancelled = false;
+    void (async () => {
+      await refreshOwnProfile();
+      if (cancelled) return;
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, backendUserId, refreshOwnProfile]);
 
   useEffect(() => {
     setSubmitted(pending || tier2Ok);

@@ -170,6 +170,11 @@ export interface AppState {
   /** Customer Tier 1 phone OTP (demo code 336699) */
   verifyCustomerPhoneOtp: (code: string) => Promise<string | null>;
   /**
+   * Re-fetch GET /api/profile into the local session (verification tiers,
+   * gov-ID, face liveness, docs). Local only — does not POST profile/update.
+   */
+  refreshOwnProfile: () => Promise<boolean>;
+  /**
    * Edit signed-in profile (name, bio, area, vehicles you serve, etc.).
    * Vehicles-you-serve fields may only change every 28 days.
    * Returns error message or null on success.

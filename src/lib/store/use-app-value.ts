@@ -91,7 +91,11 @@ export function useAppValue(
     completePostSwitchPhoneOtp,
   } = signInApi;
   const { sendLoginOtp, signInWithLoginOtp, signInWithPhoneOtp } = loginOtpApi;
-  const { verifyCustomerPhoneOtp, completeIdentityVerification } = profileApi;
+  const {
+    verifyCustomerPhoneOtp,
+    completeIdentityVerification,
+    refreshOwnProfile,
+  } = profileApi;
   const { updateUserProfile } = updateApi;
   const { completeSignup, login } = signupApi;
   const {
@@ -161,6 +165,7 @@ export function useAppValue(
       completeSignup,
       completeIdentityVerification,
       verifyCustomerPhoneOtp,
+      refreshOwnProfile,
       updateUserProfile,
       login,
       logout,
@@ -245,6 +250,7 @@ export function useAppValue(
       completeSignup,
       completeIdentityVerification,
       verifyCustomerPhoneOtp,
+      refreshOwnProfile,
       updateUserProfile,
       login,
       logout,

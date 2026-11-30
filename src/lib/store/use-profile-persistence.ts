@@ -1,11 +1,35 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { registerIdentity } from "@/lib/account-registry";
 import { readProfilesVault, saveProfileToVault } from "@/lib/profiles-vault";
 import { isAppBackendOnline } from "@/lib/supabase/app-api";
 import { backendSaveIdentityVerification } from "@/lib/supabase/identity-submit";
 import type { UserProfile } from "@/lib/types";
 import { PROFILE_KEY } from "./constants";
+import { hydrateSessionProfile } from "./hydrate-session-profile";
 import type { SessionStateResult } from "./use-session-state";
+
+/** Compare the fields that drive verification UI / banners. */
+function verificationFingerprint(p: UserProfile): string {
+  return [
+    p.accountType,
+    p.phoneVerified,
+    p.govIdVerified,
+    p.identityReviewStatus,
+    p.identityVerifiedAt,
+    p.identitySubmittedAt,
+    p.faceLivenessVerified,
+    p.faceLivenessAt,
+    p.docsStatus,
+    p.govIdKind,
+    p.govIdFrontUrl,
+    p.govIdBackUrl,
+    p.idNumber,
+    p.ninVerified,
+    p.bvnVerified,
+    p.firstServiceAt,
+    p.certificationFileName,
+  ].join("|");
+}
 
 export function useProfilePersistence(session: SessionStateResult) {
   const {
@@ -203,10 +227,31 @@ export function useProfilePersistence(session: SessionStateResult) {
     },
     [userProfile, persistProfile, backendUserId],
   );
+
+  const userProfileRef = useRef(userProfile);
+  userProfileRef.current = userProfile;
+
+  /**
+   * Re-fetch GET /api/profile into local session only (no /api/profile/update).
+   * Keeps /verify and verification banners in sync without a full page refresh.
+   */
+  const refreshOwnProfile = useCallback(async (): Promise<boolean> => {
+    const base = userProfileRef.current;
+    if (!backendUserId || !base) return false;
+    const next = await hydrateSessionProfile(backendUserId, base);
+    if (next === base) return false;
+    if (verificationFingerprint(next) === verificationFingerprint(base)) {
+      return false;
+    }
+    persistProfile(next);
+    return true;
+  }, [backendUserId, persistProfile]);
+
   return {
     persistProfile,
     verifyCustomerPhoneOtp,
     completeIdentityVerification,
+    refreshOwnProfile,
   };
 }
 

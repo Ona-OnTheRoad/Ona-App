@@ -9,6 +9,7 @@ import {
   isAppBackendOnline,
 } from "@/lib/supabase/app-api";
 import type { AccountType, UserProfile } from "@/lib/types";
+import { hydrateSessionProfile } from "./hydrate-session-profile";
 import { writeStoredPrimaryAccount } from "./storage";
 import type { SessionStateResult } from "./use-session-state";
 import type { ApplySessionResult } from "./use-apply-session";
@@ -98,9 +99,13 @@ export function useSignIn(
         }
       }
 
+      // Login payloads are thinner than GET /api/profile (verification tiers).
+      // Hydrate so banners and /verify match without a manual refresh.
+      const hydrated = await hydrateSessionProfile(sessionUserId, sessionProfile);
+
       setBackendUserId(sessionUserId);
-      saveProfileToVault(sessionProfile);
-      applySession(sessionProfile);
+      saveProfileToVault(hydrated);
+      applySession(hydrated);
       setServerSessionReady(true);
       setHasMotoristAccount(hasMotorist);
       setHasProAccount(hasPro);
