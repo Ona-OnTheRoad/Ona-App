@@ -9,10 +9,14 @@ export type PayBankTransfer = (PayJobResult & {
 /**
  * Normalise the server bank-transfer payload into display info.
  * Returns null when there is no usable account number.
+ *
+ * Amount order: VA metadata → pay API total (labour + call-out) → explicit
+ * fallback. Never use labour-only `agreedMajor` as the sole fallback when a
+ * full charge total is available.
  */
 export function buildBankTransferInfo(
   bt: PayBankTransfer,
-  agreedMajor: number | null | undefined,
+  fallbackAmountMajor: number | null | undefined,
 ): BankTransferInfo | null {
   const accountNumber = String(bt?.accountNumber || "").trim();
   if (!accountNumber) return null;
@@ -42,11 +46,19 @@ export function buildBankTransferInfo(
     );
     note = `For ${pro}. Pay into Ona escrow (account below). Funds are released after the job is confirmed. Transfer the exact amount only.`;
   }
+  const fromVa = Number(bt?.amountMajor);
+  const fromFallback = Number(fallbackAmountMajor);
+  const amountMajor =
+    Number.isFinite(fromVa) && fromVa > 0
+      ? fromVa
+      : Number.isFinite(fromFallback) && fromFallback > 0
+        ? fromFallback
+        : 0;
   return {
     accountNumber,
     bankName: String(bt?.bankName || "Flutterwave MFB"),
     accountName,
-    amountMajor: Number(bt?.amountMajor || agreedMajor || 0),
+    amountMajor,
     currency: String(bt?.currency || "NGN"),
     expiresAt: bt?.expiresAt ?? null,
     note,
