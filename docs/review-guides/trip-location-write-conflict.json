@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "id": "trip-location-write-conflict",
+  "title": "Trip location pings survive concurrent writes",
+  "plan": "docs/review-guides/trip-location-write-conflict.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "retry-on-conflict",
+      "stage": "code",
+      "expectation": "updateTripPartyLocation re-reads the job and retries after a JobWriteConflictError, up to 3 attempts, and still saves only through persist's job_version check.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/location.ts"
+      ],
+      "verification": "Unit test: the first persist throws a conflict and the second succeeds; persist is called with the re-read version.",
+      "status": "pass",
+      "evidence": [
+        "src/lib/server/jobs/job-store/__tests__/location-write-conflict.test.ts: 're-reads and saves after the customer's ping wins the race' (second persist uses the re-read jobVersion 13).",
+        "location.ts still saves only via persist(); LOCATION_WRITE_ATTEMPTS = 3."
+      ]
+    },
+    {
+      "id": "both-parties-saved",
+      "stage": "code",
+      "expectation": "When a customer ping saves first, a Pro ping that conflicts keeps the Pro location and the customer's newer location in the saved row.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/location.ts"
+      ],
+      "verification": "Unit test simulating a customer ping committed between the Pro's read and save.",
+      "status": "pass",
+      "evidence": [
+        "src/lib/server/jobs/job-store/__tests__/location-write-conflict.test.ts: the saved row has the Pro location and the customer's newer CUST_NEW from the winning ping."
+      ]
+    },
+    {
+      "id": "metrics-from-fresh-read",
+      "stage": "code",
+      "expectation": "Distance and ETA are recomputed on each attempt from the freshly read other-party location, not from the route's first read.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/location.ts",
+        "src/app/api/jobs/[id]/location/route.ts"
+      ],
+      "verification": "Unit test: the metrics function receives the re-read other-party location on retry.",
+      "status": "pass",
+      "evidence": [
+        "src/lib/server/jobs/job-store/__tests__/location-write-conflict.test.ts: 'recomputes metrics from the fresh read on each attempt'.",
+        "route.ts passes metricsFor; distance/ETA are computed from the store's fresh read."
+      ]
+    },
+    {
+      "id": "side-effects-once-after-save",
+      "stage": "code",
+      "expectation": "recordTravelSample / detectCustomerLocationChange run exactly once, only after a successful save; never for a lost attempt or a final failure.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/location.ts"
+      ],
+      "verification": "Unit tests counting side-effect calls on retry and on 3 lost attempts.",
+      "status": "pass",
+      "evidence": [
+        "src/lib/server/jobs/job-store/__tests__/location-write-conflict.test.ts: travel sample once and ordered after persist; customer move check once after the save; nothing recorded after 3 lost attempts."
+      ]
+    },
+    {
+      "id": "gives-up-after-limit",
+      "stage": "code",
+      "expectation": "After 3 conflicts in a row the conflict error is thrown (route answers 409); other persistence errors are not retried.",
+      "affectedAreas": [
+        "src/lib/server/jobs/job-store/location.ts"
+      ],
+      "verification": "Unit tests.",
+      "status": "pass",
+      "evidence": [
+        "src/lib/server/jobs/job-store/__tests__/location-write-conflict.test.ts: 3 conflicts rethrow JobWriteConflictError (route answers 409); JobPersistenceUnavailableError is not retried; the job vanishing returns null."
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Lint (0 errors), typecheck and the full test suite pass.",
+      "affectedAreas": [],
+      "verification": "npm run lint && npm run typecheck && npm run test, and CI on the PR.",
+      "status": "pending",
+      "evidence": [
+        "Against the old location.ts, 6 of the 7 new tests fail; the 'no retry on other errors' case passes either way.",
+        "npm run lint: 0 errors; no warnings in the changed files.",
+        "npm run test: 379 files / 3495 tests pass; the 6 PGlite files fail to load locally (@electric-sql/pglite not installed, pre-existing).",
+        "npm run typecheck: errors only in the PGlite test file (same cause). CI on the PR still to run."
+      ]
+    },
+    {
+      "id": "live-both-locations",
+      "stage": "live",
+      "expectation": "On localhost or ona-dev-app, during an en_route trip with both screens open: no 409s from /location in the server log, both pro_location_at and motorist_location_at advance, and the customer sees the Pro marker move.",
+      "affectedAreas": [],
+      "verification": "Manual two-account trip; check the dev log and the service_requests row.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Status changes still fail on a conflict caused by a concurrent ping (location writes bump job_version via the migration 079 trigger). Needs a decision: a migration so location-only updates don't bump job_version, or a retry limited to transitions that move no money.",
+      "CI run on the PR; record reviewedCommit."
+    ],
+    "external": [
+      "Live check live-both-locations on localhost or ona-dev-app with two accounts.",
+      "Not deployed yet."
+    ]
+  }
+}

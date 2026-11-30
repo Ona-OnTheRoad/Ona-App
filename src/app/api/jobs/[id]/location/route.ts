@@ -72,28 +72,38 @@ export async function POST(
         : ("repair_pro" as const);
     const point = { lat: parsed.data.lat, lng: parsed.data.lng };
 
-    const pro = actor === "repair_pro" ? point : job.proLocation || null;
-    const motorist = actor === "motorist" ? point : job.motoristLocation;
-
-    let distanceKm = job.distanceKm ?? 0;
-    let etaMinutes = job.etaMinutes ?? 0;
-    let source = "haversine_fast";
-
-    if (pro && motorist) {
-      distanceKm = Math.round(haversineKm(pro, motorist) * 10) / 10;
-      etaMinutes = distanceKm <= 0.15 ? 1 : haversineEtaMinutes(distanceKm);
-      source = "haversine_fast";
-    }
+    // Metrics are recomputed from each fresh read inside the store, so a
+    // retry after the other party's ping uses their newest position.
+    const metricsFor = (current: typeof job) => {
+      const pro = actor === "repair_pro" ? point : current.proLocation || null;
+      const motorist =
+        actor === "motorist" ? point : current.motoristLocation;
+      if (!pro || !motorist) {
+        return {
+          distanceKm: current.distanceKm ?? 0,
+          etaMinutes: current.etaMinutes ?? 0,
+          metricsSource: "haversine_fast",
+        };
+      }
+      const distanceKm = Math.round(haversineKm(pro, motorist) * 10) / 10;
+      return {
+        distanceKm,
+        etaMinutes: distanceKm <= 0.15 ? 1 : haversineEtaMinutes(distanceKm),
+        metricsSource: "haversine_fast",
+      };
+    };
+    const initial = metricsFor(job);
 
     const updated = await updateTripPartyLocation({
       jobId: id,
       actor,
       location: point,
-      distanceKm,
-      etaMinutes,
-      metricsSource: source,
+      distanceKm: initial.distanceKm,
+      etaMinutes: initial.etaMinutes,
+      metricsSource: initial.metricsSource,
       durationText: undefined,
       distanceText: undefined,
+      metricsFor,
     });
 
     if (!updated) return apiFail("Could not save location", 500);
@@ -115,9 +125,9 @@ export async function POST(
         updatedAt: updated.updatedAt,
       },
       metrics: {
-        distanceKm,
-        etaMinutes,
-        source,
+        distanceKm: updated.distanceKm ?? initial.distanceKm,
+        etaMinutes: updated.etaMinutes ?? initial.etaMinutes,
+        source: updated.etaSource ?? initial.metricsSource,
       },
     });
   } catch (e) {
