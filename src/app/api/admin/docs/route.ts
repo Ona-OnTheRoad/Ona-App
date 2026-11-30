@@ -6,6 +6,8 @@
  * GET ?userId=&kind=front|back|pro_front|pro_back|skill|selfie|cac|cert
  * GET ?url= (absolute http(s) or data: URL re-fetched server-side when http)
  */
+import { getSupabaseUrl } from "@/lib/supabase/env";
+import { docViewHeaders, isAllowedDocHost } from "@/lib/server/admin-doc-view";
 import { AdminAuthError, requireAdmin } from "@/lib/server/admin-auth";
 import { apiFail } from "@/lib/server/api-json";
 import { roleHasPermission } from "@/lib/server/modules/admin-roles";
@@ -118,14 +120,7 @@ export async function GET(req: Request) {
     return apiFail("Document not found", 404, "not_found");
   }
 
-  const viewHeaders = (mime: string, ext: string) => ({
-    "Content-Type": mime,
-    // Inline only no attachment (blocks “Save as / download” intent)
-    "Content-Disposition": `inline; filename="ona-view.${ext}"`,
-    "Cache-Control": "private, max-age=60, no-store",
-    "X-Content-Type-Options": "nosniff",
-    "X-Ona-Doc-Access": "view-only-admin-care",
-  });
+  const viewHeaders = (mime: string) => docViewHeaders(mime);
 
   // data: URLs return decoded bytes
   if (target.startsWith("data:")) {
@@ -138,21 +133,8 @@ export async function GET(req: Request) {
       }
       const mime = m[1] || "application/octet-stream";
       const buf = Buffer.from(m[2], "base64");
-      const ext = mime.includes("png")
-        ? "png"
-        : mime.includes("webp")
-          ? "webp"
-          : mime.includes("pdf")
-            ? "pdf"
-            : mime.includes("mp4")
-              ? "mp4"
-              : mime.includes("webm")
-                ? "webm"
-                : mime.startsWith("video/")
-                  ? "mp4"
-                  : "jpg";
       return new Response(buf, {
-        headers: viewHeaders(mime, ext),
+        headers: viewHeaders(mime),
       });
     } catch {
       return apiFail("Invalid document data", 400);
@@ -161,6 +143,9 @@ export async function GET(req: Request) {
 
   // Remote URL (Supabase storage or CDN) fetch server-side and stream
   if (target.startsWith("http://") || target.startsWith("https://")) {
+    if (!isAllowedDocHost(target, getSupabaseUrl())) {
+      return apiFail("Unsupported document location", 400);
+    }
     try {
       const sb = createServiceSupabase();
       let fetchUrl = target;
@@ -192,21 +177,8 @@ export async function GET(req: Request) {
       const buf = Buffer.from(await res.arrayBuffer());
       const ctype =
         res.headers.get("content-type") || "application/octet-stream";
-      const ext = ctype.includes("png")
-        ? "png"
-        : ctype.includes("webp")
-          ? "webp"
-          : ctype.includes("pdf")
-            ? "pdf"
-            : ctype.includes("mp4")
-              ? "mp4"
-              : ctype.includes("webm")
-                ? "webm"
-                : ctype.startsWith("video/")
-                  ? "mp4"
-                  : "jpg";
       return new Response(buf, {
-        headers: viewHeaders(ctype, ext),
+        headers: viewHeaders(ctype),
       });
     } catch (e) {
       return apiFail(e instanceof Error ? e.message : "View failed", 502);
