@@ -1,6 +1,6 @@
 "use client";
 
-import { createElement } from "react";
+import { createElement, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
   isChatClosedForNotification,
@@ -36,7 +36,12 @@ export function NotificationRow({
   const releasePay = isReleasePayPendingStatus(n.jobStatus);
   const navBlocked =
     !releasePay && (isNavigationBlocked(n) || closed || historyClosed);
-  const inert = closed || historyClosed;
+
+  // A "text-only" notification has no href and no job to navigate to.
+  // These expand inline on tap instead of navigating away.
+  const textOnly = (n.actionType === "none" || !n.actionType) && !n.href && !n.jobId;
+  const [expanded, setExpanded] = useState(false);
+
   const Icon = categoryIcon(n);
   const isService = n.category === "requests";
   const spec = actionSpec(n, {
@@ -44,10 +49,21 @@ export function NotificationRow({
     accountType,
     releasePay,
   });
+
+  // `closed` and `historyClosed` rows are still tappable — they open ExpiredDialog.
+  // Only truly text-only rows (no href, no jobId, no navigable action) toggle
+  // in-place and do not invoke runAction (which would be a no-op anyway).
   const go = () => {
-    markRead([n.id]);
+    if (unread) markRead([n.id]);
+    if (textOnly) {
+      setExpanded((prev) => !prev);
+      return;
+    }
     void runAction(n);
   };
+
+  const bodyText = closed && n.messageText ? n.messageText : n.body;
+
   return (
     <li
       className="border-b border-ona-border last:border-b-0 dark:mx-4 dark:border-[#18181B]"
@@ -56,13 +72,10 @@ export function NotificationRow({
     >
       <button
         type="button"
-        disabled={inert}
-        aria-disabled={inert}
         className={cn(
           "flex w-full items-center dark:items-start gap-3.5 border-0 bg-transparent px-4 py-3.5 dark:px-0 dark:py-4 text-left transition-colors",
-          inert
-            ? "cursor-default opacity-70 dark:opacity-100"
-            : "active:bg-ona-field hover:bg-ona-field/50 dark:active:bg-ona-field/40 dark:hover:bg-ona-field/30 cursor-pointer",
+          "active:bg-ona-field hover:bg-ona-field/50 dark:active:bg-ona-field/40 dark:hover:bg-ona-field/30 cursor-pointer",
+          (closed || historyClosed) ? "opacity-80 dark:opacity-90" : "",
         )}
         onClick={go}
       >
@@ -104,18 +117,28 @@ export function NotificationRow({
               ) : null}
             </span>
           </div>
-          <p className="mt-0.5 dark:mt-1 line-clamp-1 dark:line-clamp-2 text-[12px] leading-snug text-ona-muted">
-            {closed && n.messageText ? n.messageText : n.body}
+          <p
+            className={cn(
+              "mt-0.5 dark:mt-1 text-[12px] leading-snug text-ona-muted",
+              // Text-only rows expand on tap; all others clamp normally.
+              textOnly && expanded ? "" : "line-clamp-1 dark:line-clamp-2",
+            )}
+          >
+            {bodyText}
           </p>
           {closed && n.messageText ? (
-            <p className="mt-0.5 text-[10px] font-semibold text-ona-muted dark:hidden">
-              Job finished. Full message.
+            <p className="mt-0.5 text-[10px] font-semibold text-ona-brand-ink dark:hidden">
+              Tap to read full message
             </p>
           ) : null}
-          {historyClosed && !closed && n.category === "requests" ? (
+          {historyClosed && !closed && (n.category === "requests" || (n.href && n.href.includes("/jobs/"))) ? (
             <p className="mt-0.5 text-[10px] font-semibold text-ona-muted dark:hidden">
-              Job {n.jobStatus?.replace(/_/g, " ") || "closed"}. Link
-              unavailable.
+              Job {n.jobStatus?.replace(/_/g, " ") || "closed"} · tap to view
+            </p>
+          ) : null}
+          {textOnly ? (
+            <p className="mt-0.5 text-[10px] font-semibold text-ona-muted dark:hidden">
+              {expanded ? "Tap to collapse" : "Tap to expand"}
             </p>
           ) : null}
         </div>

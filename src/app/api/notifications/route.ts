@@ -41,7 +41,7 @@ export async function GET(req: Request) {
   let query = sb
     .from("notifications")
     .select(
-      "id,user_id,category,priority,title,body,href,action_type,group_key,job_id,job_status,message_text,read_at,created_at,audience",
+      "id,user_id,category,priority,title,body,href,action_type,action_payload,group_key,job_id,job_status,message_text,read_at,created_at,audience",
     )
     .eq("user_id", auth.userId);
   if (role) query = query.or(`audience.is.null,audience.eq.${role}`);

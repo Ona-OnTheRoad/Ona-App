@@ -37,11 +37,17 @@ export function NotificationsView({
   const router = useRouter();
   const isLight = theme === "light";
   const { hoverHoldId, onEnter, onLeave } = useHoldToRead(markRead);
+  // On the standalone /notifications page `onBack` navigates *away* (hierarchical
+  // back via navigateBack with a 120ms timer). Passing it as `closeCenter` caused
+  // a race: runAction navigated to the notification target, then 120ms later
+  // navigateBack fired and pushed the user home.
+  // Fix: in standalone mode use a no-op for `closeCenter` so only the explicit
+  // router.push/replace inside runAction drives the navigation.
+  const noop = () => {};
   const { runAction, blockMsg, setBlockMsg, viewHref, setViewHref } =
     useNotificationAction({
       accountType,
-      markRead,
-      closeCenter: onBack || closeCenter,
+      closeCenter: standalone ? noop : (onBack || closeCenter),
     });
 
   const sorted = useMemo(
@@ -196,7 +202,9 @@ export function NotificationsView({
                 const href = viewHref;
                 setBlockMsg(null);
                 setViewHref(null);
-                (onBack || closeCenter)();
+                // In standalone mode don't call onBack — it triggers navigateBack's
+                // 120ms timer which would override the router.push below.
+                if (!standalone) (onBack || closeCenter)();
                 router.push(href);
               }
             : undefined
