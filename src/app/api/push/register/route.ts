@@ -3,11 +3,12 @@ import { apiFail, apiOk } from "@/lib/server/api-json";
 import { requireUser } from "@/lib/server/auth-utils";
 import { createServiceSupabase } from "@/lib/supabase/server";
 import { isVapidConfigured } from "@/lib/push/env";
+import { isAllowedPushEndpoint } from "@/lib/push/endpoint";
 
 export const runtime = "nodejs";
 
 const subscriptionSchema = z.object({
-  endpoint: z.string().url(),
+  endpoint: z.string().url().refine(isAllowedPushEndpoint, "Unsupported push service"),
   keys: z.object({
     p256dh: z.string().min(1),
     auth: z.string().min(1),
