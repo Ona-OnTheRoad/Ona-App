@@ -1,0 +1,108 @@
+{
+  "schemaVersion": 1,
+  "id": "new-request-id-handoff",
+  "title": "/jobs/new always adopts the created job id; placeholder cancels reach the server",
+  "plan": "docs/review-guides/new-request-id-handoff.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "adopt-despite-scope-blink",
+      "stage": "code",
+      "expectation": "If the auth scope (isAuthenticated / accountType) changes and returns while the background create is in flight, the screen still adopts the real job id (activeJobIdRef and job state), and later loads read the real job.",
+      "affectedAreas": [
+        "src/components/jobs/job-flow-screen/use-job-bootstrap.ts"
+      ],
+      "verification": "Hook test that blinks auth during a deferred create and asserts the real id is adopted.",
+      "status": "pass",
+      "evidence": [
+        "src/components/jobs/job-flow-screen/__tests__/new-request-handoff.test.tsx: 'still adopts the real id when the auth scope blinks during the create' (auth off, role flip, back) passes; it failed before the fix (activeId stayed 'new', job stayed pending-).",
+        "use-job-bootstrap.ts commits through commitJobRef (latest scope), not the commitJob captured when the create started."
+      ]
+    },
+    {
+      "id": "mapping-persisted-on-success",
+      "stage": "code",
+      "expectation": "Whenever the server returns a created job, ona-new-request is cleared, and the ona-new-job:new mapping is written for the same user, even if the screen did not adopt it.",
+      "affectedAreas": [
+        "src/components/jobs/job-flow-screen/use-job-bootstrap.ts",
+        "src/lib/jobs/new-request-session.ts"
+      ],
+      "verification": "Hook tests: normal create, and create resolving after unmount.",
+      "status": "pass",
+      "evidence": [
+        "src/components/jobs/job-flow-screen/__tests__/new-request-handoff.test.tsx: 'adopts the created job and records it for refresh' and 'records the job but does not commit it after the screen unmounted'."
+      ]
+    },
+    {
+      "id": "no-adopt-other-user-or-unmounted",
+      "stage": "code",
+      "expectation": "A create that resolves after the screen unmounts, or after a different user signed in, does not commit the job into screen state.",
+      "affectedAreas": [
+        "src/components/jobs/job-flow-screen/use-job-bootstrap.ts"
+      ],
+      "verification": "Hook tests for unmount-before-resolve and user-switch-before-resolve.",
+      "status": "pass",
+      "evidence": [
+        "src/components/jobs/job-flow-screen/__tests__/new-request-handoff.test.tsx: unmount and 'another user is signed in' cases."
+      ]
+    },
+    {
+      "id": "placeholder-cancel-hits-server",
+      "stage": "code",
+      "expectation": "Cancelling or timing out a search on a pending- job whose real id is already known sends CANCEL for the real id. If the create is still in flight, the cancel is flagged and sent as soon as the create returns, and the job is not adopted.",
+      "affectedAreas": [
+        "src/components/jobs/job-flow/searching-screen.tsx",
+        "src/components/jobs/job-flow-screen/use-job-bootstrap.ts",
+        "src/lib/jobs/new-request-session.ts"
+      ],
+      "verification": "Unit tests for the placeholder cancel helper and the bootstrap's cancelled-flag path.",
+      "status": "pass",
+      "evidence": [
+        "src/components/jobs/job-flow/__tests__/cancel-placeholder-search.test.ts: known real id sends CANCEL; in-flight create sets the cancelled flag; no request does nothing.",
+        "src/components/jobs/job-flow-screen/__tests__/new-request-handoff.test.tsx: 'cancels the created job instead of adopting it when the customer cancelled mid-create'.",
+        "searching-screen.tsx cancelSearch calls cancelPlaceholderSearch for pending- jobs before going home."
+      ]
+    },
+    {
+      "id": "suite-green",
+      "stage": "code",
+      "expectation": "Full test suite, typecheck and lint (0 errors) pass. Existing job-flow-screen tests are unchanged and passing.",
+      "affectedAreas": [],
+      "verification": "npm run lint && npm run typecheck && npm run test.",
+      "status": "pending",
+      "evidence": [
+        "npm run lint: 0 errors (138 warnings, none new in the changed files).",
+        "npm run test: 378 files / 3488 tests pass. 6 PGlite test files fail to load: '@electric-sql/pglite' is in package.json but not installed locally (pre-existing, unrelated).",
+        "npm run typecheck: only errors are in src/lib/server/shop/__tests__/shop-sql.pglite.test.ts (same missing package). Re-run after npm install."
+      ]
+    },
+    {
+      "id": "live-offer-visible",
+      "stage": "live",
+      "expectation": "On localhost or ona-dev-app: a customer sends a request, a Pro accepts and offers a price, and the customer's screen moves from searching to negotiation and shows the offer without a refresh.",
+      "affectedAreas": [],
+      "verification": "Manual two-account check (separate browsers or profiles).",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "live-no-orphan-on-timeout",
+      "stage": "live",
+      "expectation": "If the customer cancels the search (or it auto-cancels) right after sending, the server job ends cancelled and the Pro is not left on a live job.",
+      "affectedAreas": [],
+      "verification": "Manual check: send, cancel within a few seconds, confirm the service_requests row is cancelled.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Re-run typecheck and the 6 PGlite test files after installing @electric-sql/pglite.",
+      "Commit, and record the commit in reviewedCommit."
+    ],
+    "external": [
+      "Live checks live-offer-visible and live-no-orphan-on-timeout on localhost or ona-dev-app (two accounts in separate browsers/profiles).",
+      "Not deployed anywhere yet."
+    ]
+  }
+}
