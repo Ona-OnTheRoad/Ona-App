@@ -44,10 +44,14 @@ Open `https://ona-flw-payout.fly.dev/health` — note `staticEgressIp`.
 
 Redeploy Ona. Pro releases call the proxy; Flutterwave always sees the same IP.
 
+## Deploy on cPanel (shared hosting)
+
+See [CPANEL.md](CPANEL.md). Uses cPanel's Setup Node.js App; note the shared outbound IP caveats there.
+
 ## Alternatives (paid)
 
 - **Vercel Static IPs** (~$100/mo/project) — whitelist Vercel’s fixed pair
-- **Fixie / QuotaGuard** — set `FIXIE_URL` or `QUOTAGUARDSTATIC_URL` on Ona (also supported in code)
+- **Fixie / QuotaGuard**: `FIXIE_URL` / `QUOTAGUARDSTATIC_URL` are only read by `/api/payments/egress-ip` for display. The transfer code does not route through them, so using them would need a code change.
 
 ## Security
 
