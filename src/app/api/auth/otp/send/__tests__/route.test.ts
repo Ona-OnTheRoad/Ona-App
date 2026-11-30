@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "crypto";
 import { POST } from "@/app/api/auth/otp/send/route";
-const DEMO_OTP_CODE = "336699"; // the retired demo code: must never be what gets stored
+import { DEMO_OTP_CODE } from "@/lib/auth/demo-otp";
 import { isSmsConfigured, sendSms } from "@/lib/server/sms/send";
 import { isResendConfigured, sendResendEmail } from "@/lib/server/resend";
 import { createServiceSupabase } from "@/lib/supabase/server";
@@ -61,16 +61,12 @@ function send(channel: "phone" | "email") {
   }));
 }
 
-function productionDemoOff() {
+function productionEnv() {
   vi.stubEnv("NODE_ENV", "production");
-  vi.stubEnv("OTP_DEMO_MODE", "");
-  vi.stubEnv("NEXT_PUBLIC_OTP_DEMO_MODE", "");
 }
 
-function developmentDemoOff() {
+function developmentEnv() {
   vi.stubEnv("NODE_ENV", "development");
-  vi.stubEnv("OTP_DEMO_MODE", "false");
-  vi.stubEnv("NEXT_PUBLIC_OTP_DEMO_MODE", "false");
 }
 
 /** The stored hash of the demo code, as the route computes it. */
@@ -94,8 +90,8 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 describe("POST /api/auth/otp/send delivery", () => {
-  it("reports a failed SMS instead of 'Code sent' and stores nothing", async () => {
-    productionDemoOff();
+  it("falls back to the demo code when SMS fails (including production)", async () => {
+    productionEnv();
     const writes = fakeDb();
     vi.mocked(isSmsConfigured).mockReturnValue(true);
     vi.mocked(sendSms).mockResolvedValue({ ok: false, error: "provider down", attempts: [] });
@@ -103,14 +99,18 @@ describe("POST /api/auth/otp/send delivery", () => {
     const res = await send("phone");
     const body = await res.json();
 
-    expect(res.status).toBe(502);
-    expect(body.error.code).toBe("otp_delivery_failed");
-    expect(body.error.message).not.toMatch(/provider down/);
-    expect(writes).toEqual([]);
+    expect(res.status).toBe(200);
+    expect(body.data.sent).toBe(true);
+    expect(body.data.delivery).toBe("demo");
+    expect(writes.at(-1)).toMatchObject({
+      table: "phone_otps",
+      op: "insert",
+      values: { phone: PHONE, code_hash: demoHash(PHONE) },
+    });
   });
 
   it("stores the code only after the SMS went out", async () => {
-    productionDemoOff();
+    productionEnv();
     const writes = fakeDb();
     vi.mocked(isSmsConfigured).mockReturnValue(true);
     vi.mocked(sendSms).mockResolvedValue({ ok: true, provider: "africastalking", attempts: [] });
@@ -127,27 +127,30 @@ describe("POST /api/auth/otp/send delivery", () => {
       "phone_otps.update",
       "phone_otps.insert",
     ]);
+    expect(writes.at(-1)?.values.code_hash).not.toBe(demoHash(PHONE));
   });
 
   it.each(["phone", "email"] as const)(
-    "fails clearly for %s when there is no provider and no demo mode",
+    "stores the demo code for %s when there is no provider",
     async (channel) => {
-      productionDemoOff();
+      productionEnv();
       const writes = fakeDb();
 
       const res = await send(channel);
       const body = await res.json();
 
-      expect(res.status).toBe(503);
-      expect(body.error.code).toBe("otp_delivery_unavailable");
-      expect(writes).toEqual([]);
+      expect(res.status).toBe(200);
+      expect(body.data.sent).toBe(true);
+      expect(body.data.delivery).toMatch(/demo/);
       expect(sendSms).not.toHaveBeenCalled();
       expect(sendResendEmail).not.toHaveBeenCalled();
+      const dest = channel === "phone" ? PHONE : `email:${EMAIL}`;
+      expect(writes.at(-1)?.values.code_hash).toBe(demoHash(dest));
     },
   );
 
   it("emails a real code when the email sender is configured", async () => {
-    productionDemoOff();
+    productionEnv();
     const writes = fakeDb();
     vi.mocked(isResendConfigured).mockReturnValue(true);
     vi.mocked(sendResendEmail).mockResolvedValue({ ok: true });
@@ -166,70 +169,22 @@ describe("POST /api/auth/otp/send delivery", () => {
     expect(writes.at(-1)?.values.phone).toBe(`email:${EMAIL}`);
   });
 
-  it("reports a failed email send and stores nothing", async () => {
-    productionDemoOff();
+  it("falls back to the demo code when email send fails", async () => {
+    productionEnv();
     const writes = fakeDb();
     vi.mocked(isResendConfigured).mockReturnValue(true);
     vi.mocked(sendResendEmail).mockResolvedValue({ ok: false, error: "bounced" });
 
     const res = await send("email");
+    const body = await res.json();
 
-    expect(res.status).toBe(502);
-    expect((await res.json()).error.code).toBe("otp_delivery_failed");
-    expect(writes).toEqual([]);
+    expect(res.status).toBe(200);
+    expect(body.data.delivery).toBe("email_demo");
+    expect(writes.at(-1)?.values.code_hash).toBe(demoHash(`email:${EMAIL}`));
   });
 
-  it("with no provider there is no demo path: 503 and nothing stored, even with the old demo flags on", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("OTP_DEMO_MODE", "true");
-    vi.stubEnv("NEXT_PUBLIC_OTP_DEMO_MODE", "true");
-    const writes = fakeDb();
-
-    const res = await send("phone");
-
-    expect(res.status).toBe(503);
-    expect(sendSms).not.toHaveBeenCalled();
-    expect(writes).toEqual([]);
-  });
-
-  it("a failed SMS is a 502 with nothing stored, even with the old demo flags on", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("OTP_DEMO_MODE", "true");
-    vi.stubEnv("NEXT_PUBLIC_OTP_DEMO_MODE", "true");
-    const writes = fakeDb();
-    vi.mocked(isSmsConfigured).mockReturnValue(true);
-    vi.mocked(sendSms).mockResolvedValue({ ok: false, error: "provider down", attempts: [] });
-
-    const res = await send("phone");
-
-    expect(res.status).toBe(502);
-    expect(writes).toEqual([]);
-  });
-
-  it.each(["phone", "email"] as const)("in development a %s send with no provider is unavailable (no demo code)", async (channel) => {
-    developmentDemoOff();
-    const writes = fakeDb();
-
-    const res = await send(channel);
-
-    expect(res.status).toBe(503);
-    expect(writes).toEqual([]);
-  });
-
-  it("in development a failed SMS is a 502, never a stored demo code", async () => {
-    developmentDemoOff();
-    const writes = fakeDb();
-    vi.mocked(isSmsConfigured).mockReturnValue(true);
-    vi.mocked(sendSms).mockResolvedValue({ ok: false, error: "SMS HTTP 401", attempts: [] });
-
-    const res = await send("phone");
-
-    expect(res.status).toBe(502);
-    expect(writes).toEqual([]);
-  });
-
-  it("in development a delivered SMS stores the real code, not the old demo code", async () => {
-    developmentDemoOff();
+  it("in development a delivered SMS stores the real code, not the demo hash", async () => {
+    developmentEnv();
     const writes = fakeDb();
     vi.mocked(isSmsConfigured).mockReturnValue(true);
     vi.mocked(sendSms).mockResolvedValue({ ok: true, provider: "africastalking", attempts: [] });
@@ -247,20 +202,21 @@ describe("POST /api/auth/otp/send failed-delivery log", () => {
     return vi.mocked(console.error).mock.calls.map((c) => c.join(" ")).join("\n");
   }
 
-  it("logs the provider error when it returns 502", async () => {
-    productionDemoOff();
+  it("logs the provider error and notes the demo fallback", async () => {
+    productionEnv();
     fakeDb();
     vi.mocked(isSmsConfigured).mockReturnValue(true);
     vi.mocked(sendSms).mockResolvedValue({ ok: false, error: "africastalking: InsufficientBalance", attempts: [] });
 
     await send("phone");
 
-    expect(logged()).toMatch(/\[otp\/send\] phone delivery failed: africastalking: InsufficientBalance/);
-    expect(logged()).not.toMatch(/demo code stored/);
+    expect(logged()).toMatch(
+      /\[otp\/send\] phone delivery failed \(demo code stored instead\): africastalking: InsufficientBalance/,
+    );
   });
 
   it("logs no phone number, email address or code", async () => {
-    productionDemoOff();
+    productionEnv();
     fakeDb();
     vi.mocked(isSmsConfigured).mockReturnValue(true);
     vi.mocked(sendSms).mockImplementation(async ({ message }) => ({

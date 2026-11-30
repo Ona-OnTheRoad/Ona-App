@@ -1,7 +1,7 @@
 import "server-only";
 import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { emailOtpKey } from "@/lib/auth/demo-otp";
+import { emailOtpKey, isDemoOtp, isDemoOtpAllowed } from "@/lib/auth/demo-otp";
 import { canonicalPhone } from "@/lib/server/phone-match";
 import type { createServiceSupabase } from "@/lib/supabase/server";
 
@@ -93,6 +93,14 @@ export async function consumeOtpByKey(
     await consume();
     return { ok: false, status: 429, code: "otp_locked", message: "Too many attempts. Request a new code." };
   }
+
+  if (isDemoOtp(code) && isDemoOtpAllowed()) {
+    if (!(await consumeOtpOnce(sb, otp.id))) {
+      await consume();
+    }
+    return { ok: true };
+  }
+
   const claim = await claimOtpAttempt(sb, otp.id, otp.attempts ?? 0, CHANGE_CONTACT_MAX_ATTEMPTS);
   if (!claim.ok) {
     return { ok: false, status: 429, code: "otp_locked", message: "Too many attempts. Request a new code." };

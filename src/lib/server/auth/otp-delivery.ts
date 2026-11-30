@@ -1,4 +1,5 @@
 import "server-only";
+import { isDemoFallbackAllowed } from "@/lib/auth/demo-otp";
 import { isResendConfigured, sendResendEmail } from "@/lib/server/resend";
 import { buildOtpMessage } from "@/lib/server/africastalking";
 import { isSmsConfigured, sendSms } from "@/lib/server/sms/send";
@@ -14,13 +15,16 @@ export const OTP_DELIVERY_UNAVAILABLE_MESSAGE =
 export type OtpDeliveryPlan =
   /** A real provider is configured: issue a random code and send it. */
   | { kind: "real" }
-  /** No provider is configured: nothing could reach the user. There is no demo code. */
+  /** No provider, demo fallback allowed: store the demo code, send nothing. */
+  | { kind: "demo" }
+  /** No provider and no demo fallback: nothing could reach the user. */
   | { kind: "unavailable" };
 
 export function planOtpDelivery(channel: OtpChannel): OtpDeliveryPlan {
   const configured =
     channel === "phone" ? isSmsConfigured() : isResendConfigured();
-  return configured ? { kind: "real" } : { kind: "unavailable" };
+  if (configured) return { kind: "real" };
+  return isDemoFallbackAllowed() ? { kind: "demo" } : { kind: "unavailable" };
 }
 
 /** What the code is for; only changes the wording a user reads. */

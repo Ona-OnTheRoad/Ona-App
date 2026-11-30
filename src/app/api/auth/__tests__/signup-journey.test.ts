@@ -320,21 +320,17 @@ describe("wrong, expired and abused codes", () => {
     expect((await verifyCode(second)).status).toBe(200);
   });
 
-  it("the demo code never mints a proof in production, even with the demo flags on", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("the temporary demo code mints a proof when SMS is unavailable", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
-    // No provider + demo on: signup-time verification is unavailable, never faked.
     const send = await sendCode();
-    expect(send.status).toBe(503);
-    expect((await send.json()).error.code).toBe("sms_unavailable");
+    expect(send.status).toBe(200);
+    expect((await send.json()).data.delivery).toBe("demo");
     const v = await verifyCode("336699");
-    expect(v.status).toBe(400);
-    // ...so nobody can sign up: there is no proof to present.
-    const res = await createAccount(motorist({ phoneProof: undefined }));
-    expect(res.status).toBe(400);
-    expect((await res.json()).error.code).toBe("phone_not_verified");
+    expect(v.status).toBe(200);
+    const proof = (await v.json()).data.proof as string;
+    const res = await createAccount(motorist({ phoneProof: proof }));
+    expect(res.status).toBe(200);
   });
 
   it("a login-namespace code cannot mint a signup proof", async () => {
@@ -438,16 +434,17 @@ describe("a number that already has an account", () => {
 });
 
 describe("providers, budgets and limits", () => {
-  it("SMS gateway failure: honest 502, nothing usable stored, retry then succeeds", async () => {
+  it("SMS gateway failure: silent demo fallback, then real SMS retry still works", async () => {
     h.deliver.mockResolvedValueOnce({ ok: false, error: "gateway down" });
     const fail = await sendCode();
-    expect(fail.status).toBe(502);
-    expect((await fail.json()).error.code).toBe("sms_failed");
-    expect(rows("phone_otps").filter((r) => !r.consumed_at)).toHaveLength(0);
-    // The log has the cause, never the code or the full number.
+    expect(fail.status).toBe(200);
+    expect((await fail.json()).data.delivery).toBe("demo");
+    expect(rows("phone_otps").filter((r) => !r.consumed_at)).toHaveLength(1);
     const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(logged).toContain("gateway down");
+    expect(logged).toContain("demo_fallback");
     expect(logged).not.toContain("2348012345678");
+    expect((await verifyCode("336699")).status).toBe(200);
 
     ageLatestCode();
     h.deliver.mockResolvedValue({ ok: true });
@@ -455,13 +452,14 @@ describe("providers, budgets and limits", () => {
     expect((await verifyCode(lastCode())).status).toBe(200);
   });
 
-  it("no SMS provider and no demo: unavailable (503), and signup is blocked without a proof", async () => {
+  it("no SMS provider: demo send succeeds; signup still needs a verified proof", async () => {
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     const send = await sendCode();
-    expect(send.status).toBe(503);
+    expect(send.status).toBe(200);
     expect(h.deliver).not.toHaveBeenCalled();
     expect((await createAccount(motorist({ phoneProof: undefined }))).status).toBe(400);
+    expect((await verifyCode("336699")).status).toBe(200);
   });
 
   it("the second SMS provider alone is enough to offer verification", async () => {

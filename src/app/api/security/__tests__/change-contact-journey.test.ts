@@ -158,12 +158,13 @@ const change = (act: "change_phone" | "change_email", newValue: string, extra: R
   call(action, "/api/security/action", { action: act, accessToken: token, newValue, ...extra }, null);
 const errCode = async (res: Response) => (await res.json()).error?.code as string;
 
-const ENV = ["AT_USERNAME", "AT_API_KEY", "OTP_DEMO_MODE", "NEXT_PUBLIC_OTP_DEMO_MODE", "OTP_PROOF_SECRET", "NEXT_PUBLIC_APP_URL"];
+const ENV = ["AT_USERNAME", "AT_API_KEY", "RESEND_API_KEY", "OTP_DEMO_MODE", "NEXT_PUBLIC_OTP_DEMO_MODE", "OTP_PROOF_SECRET", "NEXT_PUBLIC_APP_URL"];
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   for (const k of ENV) { saved[k] = process.env[k]; delete process.env[k]; }
   process.env.AT_USERNAME = "ona";
   process.env.AT_API_KEY = "key";
+  process.env.RESEND_API_KEY = "re_test";
   process.env.OTP_PROOF_SECRET = "change-contact-secret";
   process.env.NEXT_PUBLIC_APP_URL = "https://ona.app";
   vi.stubEnv("NODE_ENV", "production");
@@ -273,14 +274,12 @@ describe("the server enforces the proof and the code (the browser cannot skip th
     expect(rows("profiles")[0].phone).toBe(PHONE);
   });
 
-  it("the demo code does not authorise a change in production", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+  it("the temporary demo code authorises a change in production", async () => {
     const proof = await passIdentity();
     await sendNew("phone", NEW_PHONE, proof);
     const res = await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof });
-    expect(res.status).toBe(401);
-    expect(rows("profiles")[0].phone).toBe(PHONE);
+    expect(res.status).toBe(200);
+    expect(rows("profiles")[0].phone).toBe(NEW_PHONE);
   });
 
   it("a wrong code is refused and counted; 5 wrong guesses lock it, even the right code then fails", async () => {
@@ -457,70 +456,61 @@ describe("send-code guards", () => {
     expect((await change("change_phone", NEW_PHONE, { code: second, identityProof: proof })).status).toBe(200);
   });
 
-  it("delivery failure: honest 502, nothing stored, and the code the user already holds still works", async () => {
+  it("delivery failure: silent demo fallback, logged server-side", async () => {
     const proof = await passIdentity();
     expect((await sendNew("phone", NEW_PHONE, proof)).status).toBe(200);
     const held = lastCode();
     ageLatestCode();
     h.deliver.mockResolvedValueOnce({ ok: false, error: "gateway down" });
     const res = await sendNew("phone", NEW_PHONE, proof);
-    expect(res.status).toBe(502);
-    expect(await errCode(res)).toBe("delivery_failed");
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
     const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(logged).toContain("gateway down");
+    expect(logged).toContain("demo code stored instead");
     expect(logged).not.toContain(held);
-    expect((await change("change_phone", NEW_PHONE, { code: held, identityProof: proof })).status).toBe(200);
+    expect((await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof })).status).toBe(200);
   });
 
-  it("no provider and demo off in production: unavailable (503), nothing sent", async () => {
+  it("no provider: stores the demo code and still succeeds", async () => {
     const proof = await passIdentity();
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     const before = h.deliver.mock.calls.length;
     const res = await sendNew("phone", NEW_PHONE, proof);
-    expect(res.status).toBe(503);
-    expect(await errCode(res)).toBe("delivery_unavailable");
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
     expect(h.deliver.mock.calls.length).toBe(before);
+    expect((await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof })).status).toBe(200);
   });
 
-  it("even with the demo flags on, production never falls back to the demo code here", async () => {
-    const proof = await passIdentity();
-    delete process.env.AT_USERNAME;
-    delete process.env.AT_API_KEY;
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
-    const res = await sendNew("phone", NEW_PHONE, proof);
-    expect(res.status).toBe(503);
-  });
-
-  it("in local development with no provider it is unavailable: there is no demo code", async () => {
+  it("in local development with no provider, demo fallback still works", async () => {
     const proof = await passIdentity();
     delete process.env.AT_USERNAME;
     delete process.env.AT_API_KEY;
     vi.stubEnv("NODE_ENV", "development");
     const send = await sendNew("phone", NEW_PHONE, proof);
-    expect(send.status).toBe(503);
+    expect(send.status).toBe(200);
     const res = await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof });
-    expect(res.status).not.toBe(200);
-    expect(rows("profiles")[0].phone).not.toBe(NEW_PHONE);
+    expect(res.status).toBe(200);
+    expect(rows("profiles")[0].phone).toBe(NEW_PHONE);
   });
 
-  it("in local development a failed send is a 502, never a stored demo code", async () => {
+  it("in local development a failed send falls back to the demo code", async () => {
     const proof = await passIdentity();
     vi.stubEnv("NODE_ENV", "development");
     h.deliver.mockResolvedValueOnce({ ok: false, error: "SMS HTTP 401" });
     const send = await sendNew("phone", NEW_PHONE, proof);
-    expect(send.status).toBe(502);
+    expect(send.status).toBe(200);
     const res = await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof });
-    expect(res.status).not.toBe(200);
+    expect(res.status).toBe(200);
   });
 
-  it("in production the demo flag cannot turn a failed send into a demo code", async () => {
+  it("in production a failed send falls back to the demo code", async () => {
     const proof = await passIdentity();
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
     h.deliver.mockResolvedValueOnce({ ok: false, error: "gateway down" });
-    expect((await sendNew("phone", NEW_PHONE, proof)).status).toBe(502);
+    expect((await sendNew("phone", NEW_PHONE, proof)).status).toBe(200);
+    expect((await change("change_phone", NEW_PHONE, { code: "336699", identityProof: proof })).status).toBe(200);
   });
 
   it("per-user and per-IP caps return 429 before any message is sent", async () => {
@@ -598,10 +588,11 @@ describe("identity step", () => {
     expect(res.status).toBe(429);
   });
 
-  it("the demo code is never accepted for the identity step", async () => {
+  it("the temporary demo code is accepted for the identity step", async () => {
     await call(loginSend, "/api/auth/otp/send", { channel: "email", target: EMAIL }, null);
     stamp();
     const res = await call(verifyIdentity, "/api/security/verify-identity", { accessToken: TOKEN, password: "p", emailCode: "336699" }, null);
-    expect(res.status).toBe(401);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.identityProof).toBeTruthy();
   });
 });

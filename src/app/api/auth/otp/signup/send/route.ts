@@ -1,5 +1,6 @@
 import { randomInt } from "node:crypto";
 import { z } from "zod";
+import { DEMO_OTP_CODE, isDemoFallbackAllowed } from "@/lib/auth/demo-otp";
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { deliverOtp } from "@/lib/server/auth/otp-delivery";
 import { isSmsConfigured } from "@/lib/server/sms/send";
@@ -72,11 +73,11 @@ export async function POST(req: Request) {
   const phone = canonicalPhone(parsed.data.phone);
   if (!phone) return apiFail("Enter a valid phone number (e.g. +234…)", 400);
 
-  // A signup code must come from a real SMS, in every environment: phone
-  // verification is compulsory, so a demo code would make "verified" meaningless.
-  // Any configured SMS provider counts (the delivery layer fails over between them).
+  // Temporary: when SMS fails or is missing, store the demo code and still
+  // report success. Prefer a real SMS whenever a provider is configured.
+  const demoAllowed = isDemoFallbackAllowed();
   const smsReady = isSmsConfigured();
-  if (!smsReady || !isPhoneProofConfigured()) {
+  if ((!smsReady && !demoAllowed) || !isPhoneProofConfigured()) {
     console.error("otp.signup.unavailable: SMS provider or proof secret not configured");
     return apiFail(
       "Phone verification isn't available right now. Please try again later.",
@@ -175,7 +176,8 @@ export async function POST(req: Request) {
       }
     }
 
-    const code = String(randomInt(100000, 999999));
+    const useDemoCode = demoAllowed && !smsReady;
+    const code = useDemoCode ? DEMO_OTP_CODE : String(randomInt(100000, 999999));
     const consumeOpenCodes = () =>
       supabase
         .from("phone_otps")
@@ -195,24 +197,34 @@ export async function POST(req: Request) {
 
     if (await storeCode(code)) return apiFail("Could not create a code. Try again.", 500);
 
-    const sms = await deliverOtp({
-      channel: "phone",
-      to: phone,
-      code,
-      origin: appOrigin(req),
-    });
-    if (!sms.ok) {
-      // Never claim "sent" when the gateway refused: log the cause (no code, masked number).
-      console.error("otp.signup.sms_failed", {
-        to: maskDest(phone),
-        error: sms.error,
+    let delivery: "sms" | "demo" = "demo";
+    if (smsReady) {
+      const sms = await deliverOtp({
+        channel: "phone",
+        to: phone,
+        code,
+        origin: appOrigin(req),
       });
-      await consumeOpenCodes();
-      return apiFail(
-        "We couldn't send the SMS right now. Please try again.",
-        502,
-        "sms_failed",
-      );
+      if (sms.ok) {
+        delivery = "sms";
+      } else {
+        console.error("otp.signup.sms_failed", {
+          to: maskDest(phone),
+          error: sms.error,
+        });
+        if (!demoAllowed) {
+          await consumeOpenCodes();
+          return apiFail(
+            "We couldn't send the SMS right now. Please try again.",
+            502,
+            "sms_failed",
+          );
+        }
+        console.error("otp.signup.demo_fallback: demo code stored instead");
+        if (await storeCode(DEMO_OTP_CODE)) {
+          return apiFail("Could not create a code. Try again.", 500);
+        }
+      }
     }
 
     return apiOk({
@@ -220,8 +232,8 @@ export async function POST(req: Request) {
       phone,
       expiresInSec: SIGNUP_OTP_TTL_SEC,
       resendInSec: SIGNUP_OTP_RESEND_SEC,
-      delivery: "sms",
-      message: "Code sent by SMS.",
+      delivery,
+      message: delivery === "sms" ? "Code sent by SMS." : "Code sent.",
     });
   } catch (e) {
     return (

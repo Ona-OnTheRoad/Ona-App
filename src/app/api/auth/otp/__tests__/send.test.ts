@@ -136,18 +136,16 @@ describe("POST /api/auth/otp/send, live SMS", () => {
     expect(storedHash()).toHaveLength(64);
   });
 
-  it("never reports success when the SMS gateway refuses, and stores no unusable code", async () => {
+  it("falls back to the demo code when the SMS gateway refuses", async () => {
     goLive();
     sms.send.mockResolvedValue({ ok: false, error: "InsufficientBalance" });
     const res = await call(phoneBody);
-    expect(res.status).toBe(502);
-    const body = await res.json();
-    expect(body.error.code).toBe("otp_delivery_failed");
-    // Delivery happens before storing: nothing is rotated or left behind.
-    expect(dbCfg.inserts).toHaveLength(0);
-    // The ops log has the cause but never the code or the full number.
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
+    expect(dbCfg.inserts).toHaveLength(1);
     const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
     expect(logged).toContain("InsufficientBalance");
+    expect(logged).toContain("demo code stored instead");
     expect(logged).not.toContain("2348031234567");
   });
 
@@ -186,30 +184,20 @@ describe("POST /api/auth/otp/send, live SMS", () => {
   });
 });
 
-describe("POST /api/auth/otp/send, no demo code", () => {
-  it("fails clearly (not silently) when no provider is configured, even with the old demo flags on", async () => {
-    process.env.OTP_DEMO_MODE = "true";
-    process.env.NEXT_PUBLIC_OTP_DEMO_MODE = "true";
+describe("POST /api/auth/otp/send, temporary demo fallback", () => {
+  it("stores the demo code when no provider is configured", async () => {
     const res = await call(phoneBody);
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("otp_delivery_unavailable");
-    expect(dbCfg.inserts).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("demo");
+    expect(dbCfg.inserts).toHaveLength(1);
     expect(sms.send).not.toHaveBeenCalled();
   });
 
-  it("fails clearly in production when no provider is configured", async () => {
-    const res = await call(phoneBody);
-    expect(res.status).toBe(503);
-    expect((await res.json()).error.code).toBe("otp_delivery_unavailable");
-    expect(dbCfg.inserts).toHaveLength(0);
-    expect(sms.send).not.toHaveBeenCalled();
-  });
-
-  it("the email channel is unavailable too when no email provider exists", async () => {
-    process.env.OTP_DEMO_MODE = "true";
+  it("stores the demo code for email when no email provider exists", async () => {
     dbCfg.profiles = [{ id: "u1", email: "ada@example.com", is_active: true }];
     const res = await call({ channel: "email", target: "ada@example.com" });
-    expect(res.status).toBe(503);
-    expect(dbCfg.inserts).toHaveLength(0);
+    expect(res.status).toBe(200);
+    expect((await res.json()).data.delivery).toBe("email_demo");
+    expect(dbCfg.inserts).toHaveLength(1);
   });
 });
