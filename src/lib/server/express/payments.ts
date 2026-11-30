@@ -33,7 +33,11 @@ export async function startExpressBankTransfer(input: {
 
 const sb = createServiceSupabase();
   const booking = await getExpressBookingSafe(input.requestId);
-  if (!booking) throw new Error("Booking not found");
+  // Only the booking's own customer may start (or cancel) its payment session.
+  // Same message as a missing booking so ids cannot be probed.
+  if (!booking || String(booking.motorist_id) !== String(input.userId)) {
+    throw new Error("Booking not found");
+  }
 
   const { computeExpressQuote } = await import(
     "@/lib/server/express/quote",

@@ -16,7 +16,6 @@ const bodySchema = z.object({
   conversationId: z.string().min(1),
   senderId: z.string().min(1),
   preview: z.string().min(1).max(280),
-  senderName: z.string().optional(),
   /** Prefer the persisted message id so keys match /api/messages/send. */
   messageId: z.string().min(1).optional(),
 });
@@ -31,7 +30,7 @@ export async function POST(req: Request) {
 
     const parsed = bodySchema.safeParse(await req.json());
     if (!parsed.success) return apiFail("Invalid body", 400);
-    const { conversationId, preview, senderName, messageId } = parsed.data;
+    const { conversationId, preview, messageId } = parsed.data;
     const senderId = auth.userId;
     if (parsed.data.senderId !== auth.userId) {
       return apiFail("senderId must match signed-in user", 403);
@@ -53,15 +52,15 @@ export async function POST(req: Request) {
       return apiOk({ skipped: true });
     }
 
-    let name = (senderName || "").trim();
-    if (!name) {
-      const { data: prof } = await sb
-        .from("profiles")
-        .select("full_name")
-        .eq("id", senderId)
-        .maybeSingle();
-      name = String(prof?.full_name || "New message").trim() || "New message";
-    }
+    // Never use the client-supplied name: it would let a chat participant push
+    // "Ona Support: ..." style alerts. The name always comes from the profile.
+    const { data: prof } = await sb
+      .from("profiles")
+      .select("full_name")
+      .eq("id", senderId)
+      .maybeSingle();
+    const name =
+      String(prof?.full_name || "New message").trim() || "New message";
 
     const href = `/messages/${conversationId}`;
     const notifBody = preview.slice(0, 160);
