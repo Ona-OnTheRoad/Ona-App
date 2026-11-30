@@ -2,11 +2,11 @@
 
 /**
  * Jobs inbox
- * - Service Pro (menu → Jobs): past jobs with full detail links
- * Active/incoming stay on Dashboard + job flow; multi-request still
- * surfaces via popup. Mid-trip jobs still open at /jobs/[id].
- * - Motorist: the "My jobs" inbox was removed /jobs redirects to the
- * motorist homepage; motorist requests live on /requests and /history.
+ * - Service Pro (menu → Jobs): Ongoing (live) + past jobs with detail links.
+ *   Incoming pairing stays on Dashboard + popup. Mid-trip / agreed jobs open
+ *   at /jobs/[id]; Pro Back from job flow goes to /dashboard.
+ * - Motorist: the "My jobs" inbox was removed — /jobs redirects to the
+ *   motorist homepage; motorist requests live on /requests and /history.
  */
 
 import { useEffect } from "react";

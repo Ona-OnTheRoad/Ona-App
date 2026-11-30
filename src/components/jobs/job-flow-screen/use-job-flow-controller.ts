@@ -113,11 +113,11 @@ export function useJobFlowController({
   useNearbyLiveCount(job, viewer, s.setNearbyLiveCount);
 
   /**
-   * Back from the job flow: the pro still has the /jobs inbox; the motorist's
-   * "My jobs" page is removed, so their back arrows go straight home.
+   * Back from the job flow: Pros return to Dashboard (Incoming + Ongoing).
+   * Motorist "My jobs" is removed — their back arrows go straight home.
    */
   const goJobsList = useCallback(() => {
-    router.push(viewer === "repair_pro" ? "/jobs" : "/");
+    router.push(viewer === "repair_pro" ? "/dashboard" : "/");
   }, [router, viewer]);
 
   /** After success: motorist home, pro dashboard */
