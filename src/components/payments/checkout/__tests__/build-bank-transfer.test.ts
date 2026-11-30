@@ -8,7 +8,7 @@ const baseVa = {
   amountMajor: 0,
   currency: "NGN",
   expiresAt: null,
-  note: null,
+  note: "",
   flwRef: null,
 };
 
