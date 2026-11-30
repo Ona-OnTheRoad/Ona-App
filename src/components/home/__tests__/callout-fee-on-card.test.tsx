@@ -251,7 +251,7 @@ describe("Call Out Fee on the incoming panel card", () => {
     expect(screen.queryByText("Calculating…")).toBeNull();
   });
 
-  it("computes the open trade's fee when the quote is not payable (never ₦0)", async () => {
+  it("shows Calculating… instead of a made-up fee when the quote is not payable", async () => {
     client.apiGetCallout.mockResolvedValue({
       ok: true,
       data: {
@@ -276,64 +276,12 @@ describe("Call Out Fee on the incoming panel card", () => {
     });
     await flushPolls();
 
-    // The section must never go blank: label is forced, and the fee falls back
-    // to the open trade instead of ₦0. With 0 distance the short-distance rule
-    // applies (×0.40): mechanic 3000×0.4 + 0.5km×350×0.4 = ₦1,270.
+    // The section must never go blank, but it must not invent a 0 km trade
+    // fallback either: that amount disagreed with the total shown later.
+    // With no payable server fee the card says "Calculating…" and no ₦ amount.
     expect(screen.getByText("Call Out Fee")).toBeTruthy();
-    expect(screen.getByText("₦1,270")).toBeTruthy();
+    expect(screen.getByText("Calculating…")).toBeTruthy();
+    expect(screen.queryByText(/₦/)).toBeNull();
   });
 
-  it("forces the Night ×1.5 multiplier on the fallback fee at night", async () => {
-    // 22:00 UTC = 23:00 Lagos (night band). Even though the quote is not
-    // payable, the fallback must carry ×1.5 the urgency feature never fails.
-    const NIGHT = Date.parse("2026-08-20T22:00:00.000Z");
-    vi.setSystemTime(NIGHT);
-    const nightDeadline = new Date(NIGHT + 60_000).toISOString();
-    const nightEndsAt = new Date(NIGHT + 90_000).toISOString();
-    const nightJob = {
-      ...openJob,
-      pairingDeadline: nightDeadline,
-      negotiateEndsAt: nightEndsAt,
-    } as unknown as JobRecord;
-    client.apiListJobs.mockReset();
-    client.apiListJobs
-      .mockResolvedValueOnce(okList([nightJob]))
-      .mockResolvedValue(okList([]));
-    client.apiProIncomingStatus.mockReset();
-    client.apiProIncomingStatus.mockResolvedValue(
-      okStatus([
-        statusSnapshot({
-          pairingDeadline: nightDeadline,
-          negotiateEndsAt: nightEndsAt,
-        }),
-      ]),
-    );
-    client.apiGetCallout.mockResolvedValue({
-      ok: true,
-      data: {
-        quote: {
-          ...calculatedQuote,
-          calloutEligible: false,
-          calloutStatus: "NOT_ELIGIBLE",
-          calloutFee: null,
-        },
-        labour: { proBaseMajor: null, agreedMajor: null, currency: "NGN" },
-      },
-    });
-
-    render(<IncomingJobPopup />);
-    await flushPolls();
-    await expandPanel();
-    expect(screen.getByText("Engine won't start")).toBeTruthy();
-
-    await act(async () => {
-      vi.advanceTimersByTime(INCOMING_POPUP_STATUS_POLL_MS);
-      await Promise.resolve();
-    });
-    await flushPolls();
-
-    // mechanic (3000×0.4 + 0.5×350×0.4) × 1.5 = ₦1,905
-    expect(screen.getByText("Call Out Fee")).toBeTruthy();
-    expect(screen.getByText("₦1,905")).toBeTruthy();
-  });
 });
