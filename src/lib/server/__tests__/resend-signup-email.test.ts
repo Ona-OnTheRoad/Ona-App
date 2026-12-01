@@ -85,7 +85,7 @@ describe("sendSignupConfirmationEmail branding", () => {
       accountType: "motorist",
     });
     const body = lastBody();
-    expect(body.html).toContain("Hi &lt;b&gt;Ada&lt;/b&gt;,");
+    expect(body.html).toContain("Welcome to Ona, &lt;b&gt;Ada&lt;/b&gt;");
     expect(body.html).not.toContain("<b>Ada</b>");
   });
 });

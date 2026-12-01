@@ -15,6 +15,7 @@
 
 import { apiFail, apiOk } from "@/lib/server/api-json";
 import { sendResendEmail } from "@/lib/server/resend";
+import { egressIpAlertEmail } from "@/lib/server/email/templates";
 import { hasSchedulerSecret } from "@/lib/server/jobs/deadlines/scheduler-auth";
 
 export const runtime = "nodejs";
@@ -134,42 +135,8 @@ async function run(req: Request) {
     process.env.ADMIN_SEED_EMAIL?.trim() ||
     process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() ||
     "";
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://336699.vercel.app";
 
-  const subject =
-    "[Ona] Flutterwave payout egress IP changed whitelist required";
-  const text = [
-    `The payout proxy egress IP changed and is NOT whitelisted on Flutterwave.`,
-    ``,
-    `Current egress IP: ${ip}`,
-    `Expected (whitelisted): ${expected.join(", ")}`,
-    ``,
-    `Action: add ${ip} to Flutterwave → Settings → API → IP Whitelisting, then verify:`,
-    `${appUrl}/api/cron/egress-ip`,
-    ``,
-    `Until this is done, NEW payout transfers to Service Pros will be rejected with`,
-    `the "account administrator" 400 error.`,
-    ``,
-    `Ona ops`,
-  ].join("\n");
-  const html = `
- <div style="font-family:system-ui,sans-serif;max-width:520px;margin:0 auto;padding:24px;color:#0f172a">
- <h1 style="font-size:16px;margin:0 0 12px">Flutterwave payout egress IP changed</h1>
- <p style="font-size:14px;line-height:1.5;margin:0 0 16px">
- The payout proxy now egresses from <strong style="color:#dc2626">${ip}</strong>, which is
- not whitelisted on Flutterwave. Transfers to Service Pros will be rejected until it is added.
- </p>
- <p style="font-size:14px;line-height:1.5;margin:0 0 16px">
- Expected (whitelisted): <code>${expected.join(", ")}</code>
- </p>
- <p style="font-size:14px;line-height:1.5;margin:0 0 16px">
- Action: add <code>${ip}</code> to
- <strong>Flutterwave → Settings → API → IP Whitelisting</strong>, then confirm on
- <a href="${appUrl}/api/cron/egress-ip">the monitor</a>.
- </p>
- <p style="font-size:12px;color:#64748b;margin:0">Ona ops</p>
- </div>`;
+  const { subject, html, text } = egressIpAlertEmail({ ip, expected });
 
   const sent = alertTo
     ? await sendResendEmail({ to: alertTo, subject, html, text })

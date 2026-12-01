@@ -1,5 +1,6 @@
 import "server-only";
 import { isDemoFallbackAllowed } from "@/lib/auth/demo-otp";
+import { otpEmail } from "@/lib/server/email/templates";
 import { isResendConfigured, sendResendEmail } from "@/lib/server/resend";
 import { buildOtpMessage } from "@/lib/server/africastalking";
 import { isSmsConfigured, sendSms } from "@/lib/server/sms/send";
@@ -43,20 +44,8 @@ async function sendLoginOtpEmail(input: {
   code: string;
   purpose?: OtpPurpose;
 }): Promise<{ ok: true } | { ok: false; error: string }> {
-  const what = input.purpose === "verify" ? "verification" : "login";
-  const text = `Your Ona ${what} code is ${input.code}. It is valid for 10 minutes. Do not share this code.`;
-  const html = `
- <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0f172a">
- <p style="font-size:14px;line-height:1.5;margin:0 0 12px">Your Ona ${what} code is</p>
- <p style="font-size:28px;font-weight:800;letter-spacing:4px;margin:0 0 12px">${input.code}</p>
- <p style="font-size:12px;color:#64748b;line-height:1.4;margin:0">Valid for 10 minutes. Do not share this code. If you did not ask for it, ignore this email.</p>
- </div>`;
-  const sent = await sendResendEmail({
-    to: input.to,
-    subject: `Your Ona ${what} code`,
-    html,
-    text,
-  });
+  const { subject, html, text } = otpEmail({ code: input.code, purpose: input.purpose });
+  const sent = await sendResendEmail({ to: input.to, subject, html, text });
   return sent.ok ? { ok: true } : { ok: false, error: sent.error };
 }
 
