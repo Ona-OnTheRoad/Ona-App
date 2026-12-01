@@ -216,7 +216,12 @@ export function ProPublicView({
       </ProfileSection>
 
       <ProfileSection title="About" isLight={isLight}>
-        <p className={cn("text-[13px] leading-snug", t.soft)}>
+        <p
+          className={cn(
+            "text-[13px] leading-snug break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
+            t.soft,
+          )}
+        >
           {(tech.bio || tech.description || "No bio yet.").slice(0, 144)}
         </p>
       </ProfileSection>

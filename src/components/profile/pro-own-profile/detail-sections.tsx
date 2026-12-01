@@ -88,7 +88,12 @@ export function BioSection({
       {editing ? (
         <BioField value={bio} onChange={setBio} isLight={isLight} />
       ) : (
-        <p className={cn("text-[13px] leading-snug", t.soft)}>
+        <p
+          className={cn(
+            "text-[13px] leading-snug break-words [overflow-wrap:anywhere] whitespace-pre-wrap",
+            t.soft,
+          )}
+        >
           {(userProfile.bio || "No bio yet.").slice(0, 144)}
         </p>
       )}
