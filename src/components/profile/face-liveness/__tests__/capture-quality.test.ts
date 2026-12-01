@@ -29,6 +29,7 @@ describe("Tier 3 selfie capture quality", () => {
 
 import {
   evaluateFrame,
+  frameMetrics,
   irisOffset,
   regionLuma,
   type FrameInput,
@@ -116,21 +117,39 @@ describe("Tier 3 pre-capture quality gate", () => {
     expect(evaluateFrame(good({ faces: [f] }))).toMatchObject({ code: "eyes_closed" });
   });
 
-  it("refuses a gaze down at the screen, from blendshapes or the iris", () => {
+  it("refuses a clear gaze down at the screen, from blendshapes or the iris", () => {
     expect(
-      evaluateFrame(good({ shapes: shapes({ eyeLookDownLeft: 0.6, eyeLookDownRight: 0.6 }) })),
+      evaluateFrame(good({ shapes: shapes({ eyeLookDownLeft: 0.7, eyeLookDownRight: 0.65 }) })),
     ).toMatchObject({ ok: false, code: "gaze", message: expect.stringMatching(/lens/i) });
     const f = frontalFace();
-    f[468] = { x: 0.43, y: 0.458 };
-    f[473] = { x: 0.57, y: 0.458 };
-    expect(irisOffset(f)!.down).toBeGreaterThan(0.12);
+    f[468] = { x: 0.43, y: 0.463 };
+    f[473] = { x: 0.57, y: 0.463 };
+    expect(irisOffset(f)!.down).toBeGreaterThan(0.2);
     expect(evaluateFrame(good({ faces: [f] }))).toMatchObject({ code: "gaze" });
   });
 
-  it("refuses a sideways gaze (both eyes to one side)", () => {
+  it("refuses both eyes strongly to the same side", () => {
     expect(
-      evaluateFrame(good({ shapes: shapes({ eyeLookInLeft: 0.6, eyeLookOutRight: 0.6 }) })),
+      evaluateFrame(good({ shapes: shapes({ eyeLookInLeft: 0.7, eyeLookOutRight: 0.7 }) })),
     ).toMatchObject({ code: "gaze" });
+  });
+
+  it("accepts a real look at the lens: mild down-score, convergence, up-gaze, small iris offset", () => {
+    // Device test 2026-12-01: these refused a straight look at the lens.
+    expect(evaluateFrame(good({ shapes: shapes({ eyeLookDownLeft: 0.45, eyeLookDownRight: 0.5 }) })).ok).toBe(true);
+    expect(evaluateFrame(good({ shapes: shapes({ eyeLookInLeft: 0.6, eyeLookInRight: 0.6 }) })).ok).toBe(true);
+    expect(evaluateFrame(good({ shapes: shapes({ eyeLookUpLeft: 0.6, eyeLookUpRight: 0.6 }) })).ok).toBe(true);
+    const f = frontalFace();
+    f[468] = { x: 0.445, y: 0.458 }; // down 0.13, side 0.08
+    f[473] = { x: 0.555, y: 0.458 };
+    expect(evaluateFrame(good({ faces: [f] })).ok).toBe(true);
+  });
+
+  it("frameMetrics gives a readable debug line without image data", () => {
+    const line = frameMetrics(good({ shapes: shapes({ eyeLookDownLeft: 0.4, eyeLookDownRight: 0.2 }) }));
+    expect(line).toMatch(/pitch 0 yaw 0 roll 0/);
+    expect(line).toMatch(/down 0\.30/);
+    expect(line).toMatch(/iris 0\.00\/0\.00/);
   });
 
   it("skips the iris check without iris landmarks", () => {

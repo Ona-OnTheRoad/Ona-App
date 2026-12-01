@@ -5,10 +5,15 @@
  */
 
 import type { RefObject } from "react";
-import { CAPTURE_STABLE_MS, CAPTURE_TIMEOUT_MS } from "./constants";
+import {
+  CAPTURE_FAIL_GRACE_MS,
+  CAPTURE_STABLE_MS,
+  CAPTURE_TIMEOUT_MS,
+} from "./constants";
 import {
   evaluateFrame,
   faceBox,
+  frameMetrics,
   QUALITY_MESSAGES,
   regionLuma,
   type QualityCode,
@@ -25,9 +30,15 @@ export type CaptureDecision =
 
 const HOLD_MESSAGE = "Hold still…";
 
-/** Pure streak/timeout logic, separate from the camera for tests. */
+/**
+ * Pure streak/timeout logic, separate from the camera for tests. A failing
+ * check must last CAPTURE_FAIL_GRACE_MS before it resets the streak or
+ * replaces "Hold still": one noisy frame should not restart the countdown.
+ * The photo is still only taken on a frame that passed.
+ */
 export function createCaptureTracker(startedAt: number) {
   let streakStart: number | null = null;
+  let failSince: number | null = null;
   const fails = new Map<QualityCode, number>();
 
   const dominant = (): string => {
@@ -44,21 +55,36 @@ export function createCaptureTracker(startedAt: number) {
 
   return {
     update(now: number, q: QualityResult): CaptureDecision {
+      let sustainedFail = false;
       if (q.ok) {
+        failSince = null;
         streakStart ??= now;
         if (now - streakStart >= CAPTURE_STABLE_MS) return { kind: "capture" };
       } else {
-        streakStart = null;
+        failSince ??= now;
         fails.set(q.code, (fails.get(q.code) ?? 0) + 1);
+        sustainedFail = now - failSince >= CAPTURE_FAIL_GRACE_MS;
+        if (sustainedFail) streakStart = null;
       }
       if (now - startedAt > CAPTURE_TIMEOUT_MS) {
         return { kind: "timeout", message: dominant() };
       }
-      return q.ok
-        ? { kind: "hold", message: HOLD_MESSAGE }
-        : { kind: "fix", message: q.message };
+      if (q.ok || (!sustainedFail && streakStart != null)) {
+        return { kind: "hold", message: HOLD_MESSAGE };
+      }
+      return { kind: "fix", message: q.message };
     },
   };
+}
+
+/** `?livenessDebug=1` (or localStorage ona:liveness-debug=1) shows live numbers. */
+export function livenessDebugEnabled(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get("livenessDebug") === "1") return true;
+    return window.localStorage.getItem("ona:liveness-debug") === "1";
+  } catch {
+    return false;
+  }
 }
 
 export type CaptureTickDeps = {
@@ -84,6 +110,8 @@ export function createCaptureTick(deps: CaptureTickDeps) {
   let canvas: HTMLCanvasElement | null = null;
   let lastFeedback = "";
   let lastHint: string | null = null;
+  const debug = livenessDebugEnabled();
+  let lastDebugAt = 0;
 
   const sampleLuma = (video: HTMLVideoElement, box: ReturnType<typeof faceBox>) => {
     canvas ??= document.createElement("canvas");
@@ -122,14 +150,21 @@ export function createCaptureTick(deps: CaptureTickDeps) {
         luma = null;
       }
     }
-    const q = evaluateFrame({
+    const input = {
       faces,
       shapes: result.faceBlendshapes?.[0]?.categories,
       matrix: result.facialTransformationMatrixes?.[0],
       luma,
       aspect: video.videoHeight / video.videoWidth,
-    });
-    if (q.hint !== lastHint) {
+    };
+    const q = evaluateFrame(input);
+    if (debug) {
+      // Debug readout replaces the lighting tip, a few times a second.
+      if (now - lastDebugAt > 250) {
+        lastDebugAt = now;
+        deps.setHint(`${q.ok ? "ok" : q.code} · ${frameMetrics(input)}`);
+      }
+    } else if (q.hint !== lastHint) {
       lastHint = q.hint;
       deps.setHint(q.hint);
     }
