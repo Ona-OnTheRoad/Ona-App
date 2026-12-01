@@ -28,7 +28,8 @@
       "verification": "Source inspection; build succeeds with the route segment config.",
       "status": "pending",
       "evidence": [
-        "route.ts: export const maxDuration = 30. tsc --noEmit clean apart from pre-existing *.pglite.test.ts errors (@electric-sql/pglite not installed locally). Production build not run."
+        "route.ts: export const maxDuration = 30. tsc --noEmit clean locally apart from pre-existing *.pglite.test.ts errors (@electric-sql/pglite not installed locally).",
+        "CI on PR #160 at 2ac1fa85: Build, Lint & Type Check and Tests all pass (actions run 46596973876); Vercel ona-dev-app preview deployed."
       ]
     },
     {
