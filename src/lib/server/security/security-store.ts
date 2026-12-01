@@ -534,6 +534,24 @@ export async function createReferralEvent(input: {
       /* */
     }
   }
+  if (isSupabaseAdminConfigured()) {
+    try {
+      const sb = createServiceSupabase();
+      const { data, error } = await sb
+        .from("referral_events")
+        .insert({
+          referrer_user_id: input.referrerUserId,
+          referred_user_id: input.referredUserId,
+          referral_code_used: input.referralCodeUsed,
+        })
+        .select()
+        .single();
+      if (error) return { error: error.message };
+      return rowToReferralEvent(data as Record<string, unknown>);
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "create_failed" };
+    }
+  }
   const id = memId("refe", ++refEventCounter);
   const ev: ReferralEvent = {
     id,
@@ -546,18 +564,6 @@ export async function createReferralEvent(input: {
     createdAt: now(),
   };
   referralEvents.set(id, ev);
-  if (isSupabaseAdminConfigured()) {
-    try {
-      const sb = createServiceSupabase();
-      await sb.from("referral_events").insert({
-        referrer_user_id: input.referrerUserId,
-        referred_user_id: input.referredUserId,
-        referral_code_used: input.referralCodeUsed,
-      });
-    } catch {
-      /* */
-    }
-  }
   return ev;
 }
 
@@ -572,7 +578,6 @@ export async function updateReferralEvent(
     status,
     admin_id: adminId || null,
     reason: reason || null,
-    updated_at: now(),
   };
   if (status === "approved") {
     patch.approved_at = now();
@@ -581,8 +586,48 @@ export async function updateReferralEvent(
   if (status === "rejected") patch.rejected_at = now();
   if (status === "reversed") patch.reversed_at = now();
 
+  if (isSupabaseAdminConfigured()) {
+    try {
+      const sb = createServiceSupabase();
+      let q = sb.from("referral_events").update(patch).eq("id", id);
+      if (status === "approved" || status === "rejected") {
+        q = q.eq("status", "pending");
+      }
+      const { data, error } = await q.select().maybeSingle();
+      if (error) return { error: error.message };
+      if (!data) {
+        return {
+          error:
+            status === "approved" || status === "rejected"
+              ? "Referral event is no longer pending"
+              : "not_found",
+        };
+      }
+      const event = rowToReferralEvent(data as Record<string, unknown>);
+      if (status === "approved" && rewardAmount) {
+        void notify(
+          event.referrerUserId,
+          "Referral reward earned",
+          `You earned ₦${rewardAmount} in referral credits`,
+          "referral_approved",
+          id,
+        );
+      }
+      return { event };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "update_failed" };
+    }
+  }
+
   const mem = referralEvents.get(id);
-  if (status === "approved" && rewardAmount && mem) {
+  if (!mem) return { error: "not_found" };
+  if (
+    (status === "approved" || status === "rejected") &&
+    mem.status !== "pending"
+  ) {
+    return { error: "Referral event is no longer pending" };
+  }
+  if (status === "approved" && rewardAmount) {
     void notify(
       mem.referrerUserId,
       "Referral reward earned",
@@ -591,45 +636,22 @@ export async function updateReferralEvent(
       id,
     );
   }
-  if (mem) {
-    Object.assign(mem, {
-      status,
-      adminId: adminId || mem.adminId,
-      reason: reason || mem.reason,
-      rewardAmount: rewardAmount ?? mem.rewardAmount,
-      approvedAt: status === "approved" ? now() : mem.approvedAt,
-      rejectedAt: status === "rejected" ? now() : mem.rejectedAt,
-      reversedAt: status === "reversed" ? now() : mem.reversedAt,
-    });
-    return { event: mem };
-  }
-  if (!isSupabaseAdminConfigured()) return { error: "not_found" };
-  try {
-    const sb = createServiceSupabase();
-    const { data, error } = await sb
-      .from("referral_events")
-      .update(patch)
-      .eq("id", id)
-      .select()
-      .single();
-    if (error) return { error: error.message };
-    return { event: rowToReferralEvent(data as Record<string, unknown>) };
-  } catch (e) {
-    return { error: e instanceof Error ? e.message : "update_failed" };
-  }
+  Object.assign(mem, {
+    status,
+    adminId: adminId || mem.adminId,
+    reason: reason || mem.reason,
+    rewardAmount: rewardAmount ?? mem.rewardAmount,
+    approvedAt: status === "approved" ? now() : mem.approvedAt,
+    rejectedAt: status === "rejected" ? now() : mem.rejectedAt,
+    reversedAt: status === "reversed" ? now() : mem.reversedAt,
+  });
+  return { event: mem };
 }
 
 export async function listReferralEvents(filters?: {
   status?: string;
   referrerUserId?: string;
 }): Promise<ReferralEvent[]> {
-  const out: ReferralEvent[] = [];
-  for (const ev of referralEvents.values()) {
-    if (filters?.status && ev.status !== filters.status) continue;
-    if (filters?.referrerUserId && ev.referrerUserId !== filters.referrerUserId)
-      continue;
-    out.push(ev);
-  }
   if (isSupabaseAdminConfigured()) {
     try {
       const sb = createServiceSupabase();
@@ -640,13 +662,19 @@ export async function listReferralEvents(filters?: {
       const { data } = await q
         .order("created_at", { ascending: false })
         .limit(100);
-      for (const row of data || []) {
-        const ev = rowToReferralEvent(row as Record<string, unknown>);
-        if (!out.find((x) => x.id === ev.id)) out.push(ev);
-      }
+      return (data || []).map((row) =>
+        rowToReferralEvent(row as Record<string, unknown>),
+      );
     } catch {
-      /* */
+      return [];
     }
+  }
+  const out: ReferralEvent[] = [];
+  for (const ev of referralEvents.values()) {
+    if (filters?.status && ev.status !== filters.status) continue;
+    if (filters?.referrerUserId && ev.referrerUserId !== filters.referrerUserId)
+      continue;
+    out.push(ev);
   }
   return out.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -676,25 +704,35 @@ function rowToCreditWallet(row: Record<string, unknown>): CreditWallet {
 }
 
 export async function getOrCreateWallet(userId: string): Promise<CreditWallet> {
+  if (isSupabaseAdminConfigured()) {
+    const sb = createServiceSupabase();
+    const { data, error } = await sb
+      .from("credit_wallets")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (!error && data) {
+      return rowToCreditWallet(data as Record<string, unknown>);
+    }
+    const { data: created, error: createErr } = await sb
+      .from("credit_wallets")
+      .upsert({ user_id: userId }, { onConflict: "user_id" })
+      .select("*")
+      .single();
+    if (!createErr && created) {
+      return rowToCreditWallet(created as Record<string, unknown>);
+    }
+    const { data: retry } = await sb
+      .from("credit_wallets")
+      .select("*")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (retry) {
+      return rowToCreditWallet(retry as Record<string, unknown>);
+    }
+  }
   for (const w of creditWallets.values()) {
     if (w.userId === userId) return w;
-  }
-  if (isSupabaseAdminConfigured()) {
-    try {
-      const sb = createServiceSupabase();
-      const { data } = await sb
-        .from("credit_wallets")
-        .select("*")
-        .eq("user_id", userId)
-        .maybeSingle();
-      if (data) {
-        const w = rowToCreditWallet(data as Record<string, unknown>);
-        creditWallets.set(w.id, w);
-        return w;
-      }
-    } catch {
-      /* */
-    }
   }
   const id = memId("wal", ++walletCounter);
   const w: CreditWallet = {
@@ -711,23 +749,19 @@ export async function getOrCreateWallet(userId: string): Promise<CreditWallet> {
     updatedAt: now(),
   };
   creditWallets.set(id, w);
-  if (isSupabaseAdminConfigured()) {
-    try {
-      const sb = createServiceSupabase();
-      await sb.from("credit_wallets").insert({ user_id: userId });
-    } catch {
-      /* */
-    }
-  }
   return w;
 }
 
-async function persistWallet(wallet: CreditWallet): Promise<void> {
-  creditWallets.set(wallet.id, wallet);
-  if (!isSupabaseAdminConfigured()) return;
+async function persistWallet(
+  wallet: CreditWallet,
+): Promise<{ ok: true } | { error: string }> {
+  if (!isSupabaseAdminConfigured()) {
+    creditWallets.set(wallet.id, wallet);
+    return { ok: true };
+  }
   try {
     const sb = createServiceSupabase();
-    await sb
+    const { error } = await sb
       .from("credit_wallets")
       .update({
         total_earned: wallet.totalEarned,
@@ -741,8 +775,12 @@ async function persistWallet(wallet: CreditWallet): Promise<void> {
         updated_at: now(),
       })
       .eq("id", wallet.id);
-  } catch {
-    /* */
+    if (error) return { error: error.message };
+    return { ok: true };
+  } catch (e) {
+    return {
+      error: e instanceof Error ? e.message : "Failed to persist wallet",
+    };
   }
 }
 
@@ -786,25 +824,6 @@ export async function createCreditTransaction(input: {
   }
 
   return withWalletLock(input.userId, async () => {
-    // Re-read wallet under lock for concurrent debit safety
-    // (clears stale in-memory copy by re-fetching from DB when configured)
-    if (isSupabaseAdminConfigured()) {
-      try {
-        const sb = createServiceSupabase();
-        const { data } = await sb
-          .from("credit_wallets")
-          .select("*")
-          .eq("user_id", input.userId)
-          .maybeSingle();
-        if (data) {
-          const w = rowToCreditWallet(data as Record<string, unknown>);
-          creditWallets.set(w.id, w);
-        }
-      } catch {
-        /* */
-      }
-    }
-
     const wallet = await getOrCreateWallet(input.userId);
     const balanceBefore = wallet.availableCredits;
 
@@ -819,29 +838,9 @@ export async function createCreditTransaction(input: {
       return { error: "Insufficient available credits" };
     }
 
-    const id = memId("ctx", ++txCounter);
-    const tx: CreditTransaction = {
-      id,
-      walletId: wallet.id,
-      userId: input.userId,
-      transactionType: input.transactionType,
-      amount: input.amount,
-      balanceBefore,
-      balanceAfter: balanceBefore,
-      status: "completed",
-      referenceType: input.referenceType,
-      referenceId: input.referenceId,
-      adminId: input.adminId,
-      reason: input.reason,
-      metadata: input.metadata,
-      createdAt: now(),
-      completedAt: now(),
-    };
-
     // Update wallet
     wallet.totalEarned += input.transactionType === "earn" ? input.amount : 0;
     if (input.transactionType === "earn") {
-      wallet.pendingCredits += input.amount;
       wallet.availableCredits += input.amount;
       wallet.cashableCredits += input.amount;
     } else if (input.transactionType === "service_spend") {
@@ -875,32 +874,68 @@ export async function createCreditTransaction(input: {
       wallet.availableCredits += input.amount;
       if (input.amount > 0) wallet.totalEarned += input.amount;
     }
-    tx.balanceAfter = wallet.availableCredits;
-    creditTransactions.set(id, tx);
-    await persistWallet(wallet);
+
+    const persisted = await persistWallet(wallet);
+    if ("error" in persisted) {
+      return { error: persisted.error };
+    }
 
     if (isSupabaseAdminConfigured()) {
       try {
         const sb = createServiceSupabase();
-        await sb.from("credit_transactions").insert({
-          wallet_id: wallet.id,
-          user_id: input.userId,
-          transaction_type: input.transactionType,
-          amount: input.amount,
-          balance_before: balanceBefore,
-          balance_after: wallet.availableCredits,
-          status: "completed",
-          reference_type: input.referenceType,
-          reference_id: input.referenceId,
-          admin_id: input.adminId,
-          reason: input.reason,
-          metadata: input.metadata ?? {},
-          completed_at: now(),
-        });
-      } catch {
-        /* */
+        const { data, error } = await sb
+          .from("credit_transactions")
+          .insert({
+            wallet_id: wallet.id,
+            user_id: input.userId,
+            transaction_type: input.transactionType,
+            amount: input.amount,
+            balance_before: balanceBefore,
+            balance_after: wallet.availableCredits,
+            status: "completed",
+            reference_type: input.referenceType,
+            reference_id: input.referenceId,
+            admin_id: input.adminId,
+            reason: input.reason,
+            metadata: input.metadata ?? {},
+            completed_at: now(),
+          })
+          .select("*")
+          .single();
+        if (error) return { error: error.message };
+        return {
+          tx: rowToCreditTx(data as Record<string, unknown>),
+          wallet,
+        };
+      } catch (e) {
+        return {
+          error:
+            e instanceof Error
+              ? e.message
+              : "Failed to record credit transaction",
+        };
       }
     }
+
+    const id = memId("ctx", ++txCounter);
+    const tx: CreditTransaction = {
+      id,
+      walletId: wallet.id,
+      userId: input.userId,
+      transactionType: input.transactionType,
+      amount: input.amount,
+      balanceBefore,
+      balanceAfter: wallet.availableCredits,
+      status: "completed",
+      referenceType: input.referenceType,
+      referenceId: input.referenceId,
+      adminId: input.adminId,
+      reason: input.reason,
+      metadata: input.metadata,
+      createdAt: now(),
+      completedAt: now(),
+    };
+    creditTransactions.set(id, tx);
     return { tx, wallet };
   }); // withWalletLock
 }
@@ -909,13 +944,6 @@ export async function listCreditTransactions(
   userId?: string,
   filters?: { type?: string; status?: string },
 ): Promise<CreditTransaction[]> {
-  const out: CreditTransaction[] = [];
-  for (const tx of creditTransactions.values()) {
-    if (userId && tx.userId !== userId) continue;
-    if (filters?.type && tx.transactionType !== filters.type) continue;
-    if (filters?.status && tx.status !== filters.status) continue;
-    out.push(tx);
-  }
   if (isSupabaseAdminConfigured()) {
     try {
       const sb = createServiceSupabase();
@@ -926,13 +954,19 @@ export async function listCreditTransactions(
       const { data } = await q
         .order("created_at", { ascending: false })
         .limit(100);
-      for (const row of data || []) {
-        const tx = rowToCreditTx(row as Record<string, unknown>);
-        if (!out.find((x) => x.id === tx.id)) out.push(tx);
-      }
+      return (data || []).map((row) =>
+        rowToCreditTx(row as Record<string, unknown>),
+      );
     } catch {
-      /* */
+      return [];
     }
+  }
+  const out: CreditTransaction[] = [];
+  for (const tx of creditTransactions.values()) {
+    if (userId && tx.userId !== userId) continue;
+    if (filters?.type && tx.transactionType !== filters.type) continue;
+    if (filters?.status && tx.status !== filters.status) continue;
+    out.push(tx);
   }
   return out.sort(
     (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
@@ -1858,8 +1892,24 @@ export async function getSecurityDashboardStats(): Promise<
   const allCashouts = await listCashoutRequests();
   const allTx = await listCreditTransactions();
   const allAudits = await listAdminActions();
+  let activeWallets = Array.from(creditWallets.values()).filter(
+    (w) => w.availableCredits > 0,
+  ).length;
+  if (isSupabaseAdminConfigured()) {
+    try {
+      const sb = createServiceSupabase();
+      const { count } = await sb
+        .from("credit_wallets")
+        .select("id", { count: "exact", head: true })
+        .gt("available_credits", 0);
+      activeWallets = count ?? 0;
+    } catch {
+      activeWallets = 0;
+    }
+  }
 
   return {
+    activeWallets,
     totalChangeRequests: allContacts.length,
     pendingChangeRequests: allContacts.filter(
       (c) =>

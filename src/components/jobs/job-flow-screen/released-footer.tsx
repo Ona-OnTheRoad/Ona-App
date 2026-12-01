@@ -6,6 +6,7 @@ interface Props {
   viewer: JobViewer;
   busy: boolean;
   rating: number;
+  reviewValid: boolean;
   showReviewForm: boolean;
   showJobComplete: boolean;
   canDisputeClosed: boolean;
@@ -20,6 +21,7 @@ export function ReleasedFooter({
   viewer,
   busy,
   rating,
+  reviewValid,
   showReviewForm,
   showJobComplete,
   canDisputeClosed,
@@ -35,7 +37,7 @@ export function ReleasedFooter({
           variant="ona"
           size="ona"
           busy={busy}
-          disabled={busy || rating < 1}
+          disabled={busy || rating < 1 || !reviewValid}
           onClick={onSubmitReview}
         >
           {busy ? "Saving…" : "Submit review"}

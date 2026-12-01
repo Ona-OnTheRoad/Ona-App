@@ -64,7 +64,11 @@ export default function AdminSecurityPage() {
           void fetchSection(tab);
           void fetchSection("overview");
         } else {
-          toastError(json.error || "Action failed");
+          toastError(
+            typeof json.error === "string"
+              ? json.error
+              : json.error?.message || "Action failed",
+          );
         }
       } catch {
         toastError("Network error");

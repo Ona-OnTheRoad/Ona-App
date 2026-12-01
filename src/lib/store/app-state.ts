@@ -183,6 +183,8 @@ export interface AppState {
     patch: Partial<UserProfile> & {
       /** When true, patch includes vehicles-served fields (enforces 28-day lock) */
       vehiclesServedChange?: boolean;
+      /** Skip background /api/profile/update when caller already persisted on server */
+      skipRemote?: boolean;
     },
   ) => string | null;
   /** Legacy quick login (prefer completeSignup) */

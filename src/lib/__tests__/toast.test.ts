@@ -31,6 +31,14 @@ describe("toast helpers", () => {
       duration: 4000,
     });
   });
+
+  it("extracts message string when given an API error object", () => {
+    toastError({ code: "error", message: "Referral failed" } as unknown as string);
+    expect(sonner.toast.error).toHaveBeenCalledWith("Referral failed", {
+      id: "error:Referral failed",
+      duration: 6000,
+    });
+  });
 });
 
 describe("useFeedbackToast", () => {
