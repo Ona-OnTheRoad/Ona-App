@@ -7,6 +7,8 @@ const SAFE_CONTEXT_KEYS = new Set([
   // Identity provider diagnostics: raw response code and the provider's own
   // verification reference (never a NIN, image or provider text).
   "providerCode", "reference",
+  // Size of the image the provider received (from the image header).
+  "imageWidth", "imageHeight", "imageBytes",
 ]);
 
 type LogContext = Record<string, unknown>;

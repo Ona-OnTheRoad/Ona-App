@@ -17,6 +17,15 @@ The cause in code is in `use-face-liveness.ts`. The selfie was grabbed about 0.4
 - **`02` and any other code:** temporary service error. Ask the user to try later. Never reject them and never count it as an attempt.
 - **Every face check** logs the raw code and Prembly's reference.
 
+**Update 2, same day: upload size.** Per the owner's Prembly reports, a 480×640, ~82 KB selfie passed (00, 99.99%). Every selfie at 720p or above and 165–334 KB came back 02 / 0.00, clean frontal shots included. Prembly documents no maximum size. Their only size note is "prefer a URL over base64 above roughly 1 MB", and they ask for at least 480 px across the face. These limits reverse the larger upload set in `face-verify-failure-ux` (frames up to 1280 px wide, JPEG 0.92):
+
+- the longest side is at most 640 px;
+- JPEG starts at 0.8 and steps down until the image is under 100 KB;
+- the full frame is sent, with no crop;
+- the server logs the size it received.
+
+Server-side enforcement was declined. The client downscales, and the server only logs. Old cached clients keep sending large images until they reload.
+
 Agreed plan: the 2026-12-01 conversation, revised after the owner's image check. Resolution, JPEG quality, crop margin and blur checks are out of scope. Owner decisions:
 
 - Manual review is a server flag and a message only. A Care screen is a follow-up.
@@ -58,6 +67,11 @@ Agreed plan: the 2026-12-01 conversation, revised after the owner's image check.
   - `guard.ts` `refundLivenessAttempt`; `modules/rate-limit.ts` `rateLimitRefundAsync`, a best-effort decrement that never goes below zero; `structured-logger.ts` allows `providerCode` and `reference`.
 - **Server, retake and review:**
   - `api/liveness/verify/route.ts`: counts face failures since the last pass in `liveness_meta.faceFailures`. After `LIVENESS_MANUAL_REVIEW_AFTER` failures (default 3) it sets `liveness_meta.manualReview` to pending. From then on it returns 422 `liveness_manual_review` without calling Prembly.
+- **Upload size (update 2):**
+  - `constants.ts`: `SELFIE_MAX_SIDE` 640, `SELFIE_TARGET_BYTES` 100 000, `SELFIE_JPEG_QUALITIES` [0.8, 0.7, 0.6, 0.5]. The camera stays at 720p for the quality checks.
+  - `submit-selfie.ts`: `selfieSize`, `pickEncoding` and `dataUrlBytes`; `captureSelfie` draws the full frame at the reduced size.
+  - New `src/lib/server/identity/liveness/image-info.ts`: reads the width and height from the JPEG or PNG header.
+  - `route.ts`: `imageWidth`, `imageHeight` and `imageBytes` go on every face-check log line and audit row; `structured-logger.ts` allows those keys.
 - **Status display:**
   - new `src/lib/verification-step.ts` (used by `profile-system.ts` and `verification-mark.tsx`): customers see the step labelled "NIN + BVN".
   - A Pro's step counts as done only with `faceLivenessVerified`. Tier 2 approval (`identityVerifiedAt`) no longer completes it.
@@ -65,7 +79,7 @@ Agreed plan: the 2026-12-01 conversation, revised after the owner's image check.
   - protected files (`docs/RULES.md` §10);
   - migrations (`liveness_meta` is already a server-only JSONB column);
   - Prembly endpoint, mode and confidence threshold;
-  - camera resolution and JPEG quality;
+  - camera capture resolution (only the upload is reduced);
   - `visibility_tier` logic.
 
 ## Reviewer procedure
@@ -82,6 +96,8 @@ Check each requirement in [`selfie-capture-quality.json`](selfie-capture-quality
 - **No automatic server retry on 02.** The Pro is asked to try again in a few minutes. A retry inside the request would rarely outlast Prembly maintenance and would slow every outage response.
 - **The refund is best effort.** If Redis fails during the refund, that unit stays spent until the 30-minute window ends. Real mismatches and retakes still spend the budget.
 - **Other codes such as 03/04 (wallet) and 05 (invalid request) also count as "unavailable".** That follows the owner's rule. A wallet or balance problem then shows as an outage to the Pro; `providerCode` in the logs tells them apart.
+- **640 px conflicts with Prembly's guidance.** Prembly asks for at least 480 px across the face. At 640 px on the longest side the face is about 200–300 px wide. The owner's pass/fail evidence decides; the limit needs Prembly's confirmation.
+- **The upload limits are not enforced on the server.** A client that hasn't reloaded can still send 720p images. The `imageWidth` and `imageBytes` log fields show when that happens.
 - **No alerting.** Repeated 02s are logged and audited but nothing alerts on them.
 - **Customer 360 is not ours to change.** That status on Prembly's dashboard is outside this repo.
 

@@ -54,10 +54,10 @@ function setup(meta: Row | null = null) {
   mocks.service.mockReturnValue(sb);
   return sb;
 }
-const post = () =>
+const post = (selfie: string = SELFIE) =>
   POST(new Request("https://ona.test/api/liveness/verify", {
     method: "POST",
-    body: JSON.stringify({ access_token: "t", selfie: SELFIE, challenges: ["blink"] }),
+    body: JSON.stringify({ access_token: "t", selfie, challenges: ["blink"] }),
   }));
 const meta = (sb: FakeSupabase) => sb.rows.repair_pro_profiles[0].liveness_meta as Row;
 
@@ -181,5 +181,35 @@ describe("POST /api/liveness/verify: provider outage (Prembly 02) is never an at
       action: "pro.liveness.failed",
       newValue: expect.objectContaining({ providerCode: "02", reference: "PRB-ref-02" }),
     }));
+  });
+});
+
+describe("POST /api/liveness/verify: image size is logged with every check", () => {
+  it("logs and audits the width, height and bytes Prembly received", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    setup();
+    // A JPEG header for 480×640, padded to 3,000 bytes.
+    const sof = [0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x80, 0x01, 0xe0, 0x03];
+    const head = Buffer.from([0xff, 0xd8, ...sof]);
+    const jpg = Buffer.concat([head, Buffer.alloc(3_000 - head.length, 0)]);
+    const selfie = `data:image/jpeg;base64,${jpg.toString("base64")}`;
+
+    mocks.face.mockResolvedValueOnce(fail("provider_unavailable", { providerCode: "02" }));
+    await post(selfie);
+    mocks.face.mockResolvedValueOnce({ ...providerOk, providerCode: "00" });
+    await post(selfie);
+
+    const lines = [...warn.mock.calls, ...info.mock.calls].map((c) => String(c[0]));
+    for (const event of ["liveness.provider_failed", "liveness.provider_passed"]) {
+      const line = JSON.parse(lines.find((l) => l.includes(event))!);
+      expect(line).toMatchObject({ imageWidth: 480, imageHeight: 640, imageBytes: 3_000 });
+    }
+    for (const action of ["pro.liveness.failed", "pro.liveness.passed"]) {
+      expect(mocks.audit).toHaveBeenCalledWith(expect.objectContaining({
+        action,
+        newValue: expect.objectContaining({ imageWidth: 480, imageHeight: 640, imageBytes: 3_000 }),
+      }));
+    }
   });
 });

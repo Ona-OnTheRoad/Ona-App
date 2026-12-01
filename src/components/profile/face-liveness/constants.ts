@@ -23,14 +23,20 @@ export const SESSION_LEN = 3;
 export const STEP_MS = 2200;
 export const SESSION_TARGET_MS = SESSION_LEN * STEP_MS; // ~6.6s in 5-8s band
 
-/**
- * Prembly wants ~480px across the face region. Prefer a higher frame so the
- * face oval still clears that after JPEG encode.
- */
+/** The camera still runs at 720p for the face checks; only the upload shrinks. */
 export const CAMERA_IDEAL_WIDTH = 1280;
 export const CAMERA_IDEAL_HEIGHT = 720;
-export const SELFIE_MAX_WIDTH = 1280;
-export const SELFIE_JPEG_QUALITY = 0.92;
+
+/**
+ * Selfie upload size. Prembly evidence (2026-12-01): a 480×640, ~82 KB
+ * selfie passed (00, 99.99%); every 720p+ upload of 165–334 KB came back
+ * 02 / 0.00, clean frontal shots included. Prembly documents no maximum.
+ * Longest side at most 640px (aspect kept, full frame, no crop); JPEG from
+ * 0.8, stepping down until it fits under the byte target.
+ */
+export const SELFIE_MAX_SIDE = 640;
+export const SELFIE_TARGET_BYTES = 100_000;
+export const SELFIE_JPEG_QUALITIES: readonly number[] = [0.8, 0.7, 0.6, 0.5];
 
 export const CAMERA_VIDEO_CONSTRAINTS: MediaTrackConstraints = {
   facingMode: "user",

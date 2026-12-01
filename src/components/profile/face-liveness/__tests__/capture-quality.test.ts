@@ -3,14 +3,13 @@ import {
   CAMERA_IDEAL_HEIGHT,
   CAMERA_IDEAL_WIDTH,
   CAMERA_VIDEO_CONSTRAINTS,
-  SELFIE_JPEG_QUALITY,
-  SELFIE_MAX_WIDTH,
+  SELFIE_JPEG_QUALITIES,
+  SELFIE_MAX_SIDE,
+  SELFIE_TARGET_BYTES,
 } from "../constants";
 
 describe("Tier 3 selfie capture quality", () => {
-  it("targets Prembly-friendly frame size and JPEG quality", () => {
-    expect(SELFIE_MAX_WIDTH).toBeGreaterThanOrEqual(1280);
-    expect(SELFIE_JPEG_QUALITY).toBeGreaterThanOrEqual(0.9);
+  it("keeps a 720p camera for the checks but a small upload Prembly accepts", () => {
     expect(CAMERA_IDEAL_WIDTH).toBeGreaterThanOrEqual(1280);
     expect(CAMERA_IDEAL_HEIGHT).toBeGreaterThanOrEqual(720);
     expect(CAMERA_VIDEO_CONSTRAINTS).toMatchObject({
@@ -18,6 +17,11 @@ describe("Tier 3 selfie capture quality", () => {
       width: { ideal: CAMERA_IDEAL_WIDTH },
       height: { ideal: CAMERA_IDEAL_HEIGHT },
     });
+    // 480×640 / ~82 KB passed; 720p+ at 165–334 KB came back 02.
+    expect(SELFIE_MAX_SIDE).toBe(640);
+    expect(SELFIE_TARGET_BYTES).toBeLessThanOrEqual(100_000);
+    expect(SELFIE_JPEG_QUALITIES[0]).toBe(0.8);
+    expect([...SELFIE_JPEG_QUALITIES].sort((x, y) => y - x)).toEqual([...SELFIE_JPEG_QUALITIES]);
   });
 });
 
