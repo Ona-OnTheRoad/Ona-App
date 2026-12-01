@@ -116,12 +116,24 @@
       ]
     },
     {
+      "id": "R11",
+      "stage": "code",
+      "expectation": "Gaze tolerance (owner device test 2026-12-01: a straight look at the lens was refused). Only a clear look down blocks: mean eyeLookDown > 0.55, or iris more than 0.2 of eye width below the corner line. Up-gaze does not block, inward convergence does not block, and sideways needs both eyes strongly the same way (> 0.6). A failing check must last 250 ms (CAPTURE_FAIL_GRACE_MS) before it resets the capture streak or replaces 'Hold still'. The photo is still taken only on a passing frame. With ?livenessDebug=1 (or localStorage ona:liveness-debug=1) the capture step shows the live pose, gaze, iris, blink and luma numbers under the camera.",
+      "verification": "capture-quality.test.ts 'accepts a real look at the lens…' (down 0.45/0.5, convergence 0.6/0.6, up 0.6, iris 0.13 all pass) and the refusal cases (down 0.7, iris 0.22, same-side 0.7). capture-step.test.ts flicker grace, sustained reset, no capture on a failing frame, timeout. frameMetrics line test.",
+      "status": "pass",
+      "evidence": [
+        "code (2026-12-01, branch fix/liveness-gaze-tolerance): the tests above pass. Full suite: 3585 tests pass (6 pglite files cannot load locally). tsc and eslint clean on changed files. Device confirmation pending (H1)."
+      ]
+    },
+    {
       "id": "H1",
       "stage": "external",
       "expectation": "Phone test on dev: looking down at the screen, half-closed eyes, a forward head tilt and a second face each block capture with the right message. Looking at the lens with a level head captures within a few seconds. A headwrap that leaves the brows visible is not blocked.",
       "verification": "Owner phone test (Android and iOS if possible); record outcomes and any threshold changes.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        "live (owner, 2026-12-01, before R11): looking into the lens with the head straight was still refused with 'Look at the camera lens, not the screen'. Thresholds were relaxed in R11; retest pending, and ?livenessDebug=1 numbers are wanted if it still refuses."
+      ]
     },
     {
       "id": "H2",

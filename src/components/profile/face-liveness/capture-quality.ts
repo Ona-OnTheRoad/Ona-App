@@ -12,9 +12,9 @@ import {
   FACE_LUMA_BLOCK,
   FACE_LUMA_DIM,
   FRAME_MARGIN,
-  GAZE_LOOK_MAX,
+  GAZE_DOWN_MAX,
+  GAZE_SIDE_MAX,
   IRIS_DOWN_MAX,
-  IRIS_SIDE_MAX,
   POSE_MAX_PITCH_DEG,
   POSE_MAX_ROLL_DEG,
   POSE_MAX_YAW_DEG,
@@ -111,19 +111,41 @@ export function irisOffset(
   return { down: down / 2, side: side / 2 };
 }
 
+const meanPair = (shapes: Shapes, l: string, r: string) =>
+  (blendScore(shapes, l) + blendScore(shapes, r)) / 2;
+
+/** Looking down at the screen, or both eyes strongly to one side. */
 export function gazeForward(face: LivenessLm, shapes: Shapes, aspect = 1): boolean {
-  const mean = (l: string, r: string) => (blendScore(shapes, l) + blendScore(shapes, r)) / 2;
+  if (meanPair(shapes, "eyeLookDownLeft", "eyeLookDownRight") > GAZE_DOWN_MAX) return false;
+  // Same side: one eye looks "in" while the other looks "out". Inward
+  // convergence (both "in") is normal at phone distance and is not counted.
   if (
-    mean("eyeLookDownLeft", "eyeLookDownRight") > GAZE_LOOK_MAX ||
-    mean("eyeLookUpLeft", "eyeLookUpRight") > GAZE_LOOK_MAX ||
-    // Both eyes toward the same side: one looks "in", the other "out".
-    mean("eyeLookInLeft", "eyeLookOutRight") > GAZE_LOOK_MAX ||
-    mean("eyeLookOutLeft", "eyeLookInRight") > GAZE_LOOK_MAX
+    meanPair(shapes, "eyeLookInLeft", "eyeLookOutRight") > GAZE_SIDE_MAX ||
+    meanPair(shapes, "eyeLookOutLeft", "eyeLookInRight") > GAZE_SIDE_MAX
   ) {
     return false;
   }
   const iris = irisOffset(face, aspect);
-  return !iris || (iris.down <= IRIS_DOWN_MAX && iris.side <= IRIS_SIDE_MAX);
+  return !iris || iris.down <= IRIS_DOWN_MAX;
+}
+
+/** Live numbers for the ?livenessDebug=1 readout (no image data). */
+export function frameMetrics(input: FrameInput): string {
+  const face = input.faces[0];
+  if (!face) return `faces 0`;
+  const { yaw, pitch } = headPose(input.matrix);
+  const iris = irisOffset(face, input.aspect ?? 1);
+  const f = (n: number) => n.toFixed(2);
+  const s = input.shapes;
+  return [
+    `faces ${input.faces.length}`,
+    `pitch ${Math.round(pitch * DEG)} yaw ${Math.round(yaw * DEG)} roll ${Math.round(headRoll(input.matrix) * DEG)}`,
+    `down ${f(meanPair(s, "eyeLookDownLeft", "eyeLookDownRight"))}`,
+    `side ${f(meanPair(s, "eyeLookInLeft", "eyeLookOutRight"))}/${f(meanPair(s, "eyeLookOutLeft", "eyeLookInRight"))}`,
+    iris ? `iris ${f(iris.down)}/${f(iris.side)}` : "iris -",
+    `blink ${f(meanPair(s, "eyeBlinkLeft", "eyeBlinkRight"))} ear ${f(eyeAspectRatio(face))}`,
+    input.luma ? `luma ${Math.round(input.luma.face)}/${Math.round(input.luma.background)}` : "luma -",
+  ].join(" · ");
 }
 
 export function faceInFrame(face: LivenessLm): boolean {

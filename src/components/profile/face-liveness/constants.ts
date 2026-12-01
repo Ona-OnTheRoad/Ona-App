@@ -66,11 +66,20 @@ export const POSE_MAX_ROLL_DEG = 10;
 /** Eyes: mean eyeBlink score above this, or eye aspect ratio below, is "not open". */
 export const EYE_BLINK_MAX = 0.4;
 export const EYE_EAR_MIN = 0.19;
-/** Gaze: mean eyeLook* score above this is "not looking at the lens". */
-export const GAZE_LOOK_MAX = 0.35;
-/** Iris: offset from the eye centre as a fraction of eye width. */
-export const IRIS_DOWN_MAX = 0.12;
-export const IRIS_SIDE_MAX = 0.15;
+/**
+ * Gaze. Only a clear look DOWN (at the screen) blocks: that is the failure
+ * that ruins the match. Up-gaze is not checked, and eyes turned slightly
+ * inward (normal when focusing on a phone ~30 cm away) must not block, so
+ * sideways only counts when both eyes look strongly the same way.
+ * Owner device test 2026-12-01: the first limits (0.35, iris 0.12/0.15)
+ * refused a straight look at the lens.
+ */
+export const GAZE_DOWN_MAX = 0.55;
+export const GAZE_SIDE_MAX = 0.6;
+/** Iris below the eye-corner line, as a fraction of eye width (strong only). */
+export const IRIS_DOWN_MAX = 0.2;
+/** A failing check must last this long before it resets the capture streak. */
+export const CAPTURE_FAIL_GRACE_MS = 250;
 /** Landmark box must stay this far inside the frame (normalised). */
 export const FRAME_MARGIN = 0.02;
 /** Face luma (0-255): below BLOCK refuses; below DIM or backlit only hints. */

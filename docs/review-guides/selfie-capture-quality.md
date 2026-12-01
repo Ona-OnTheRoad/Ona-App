@@ -90,7 +90,8 @@ Check each requirement in [`selfie-capture-quality.json`](selfie-capture-quality
 
 - **Thresholds are estimates.** They have not been tuned on real phones. They are named constants in `constants.ts` so they can be tuned.
 - **Head pose uses the facial transform's magnitudes,** as `liveness-head-pose` does. The matrix layout only flips signs.
-- **Iris gaze is a secondary signal.** The blendshapes decide first.
+- **Gaze was too strict on the owner's phone (2026-12-01).** A straight look at the lens was refused. The check now blocks only a clear downward look, and a failure has to last 250 ms before it counts (R11). These limits are still estimates. Open the page with `?livenessDebug=1` to show the live numbers for tuning.
+- **Iris gaze is a secondary signal.** It only refuses a strong downward offset.
 - **Brightness is sampled from a small canvas copy** of the video every few frames. It is not a full exposure model.
 - **No Care screen yet.** No screen shows or clears `manualReview`. Until a follow-up adds one, Care must clear it in the database, and a flagged Pro cannot retry Tier 3 until then.
 - **No automatic server retry on 02.** The Pro is asked to try again in a few minutes. A retry inside the request would rarely outlast Prembly maintenance and would slow every outage response.
