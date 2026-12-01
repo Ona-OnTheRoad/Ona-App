@@ -96,6 +96,26 @@
       ]
     },
     {
+      "id": "R9",
+      "stage": "code",
+      "expectation": "Before upload, the selfie is scaled so its longest side is at most 640 px. Aspect is kept, there is no crop and no upscaling. It is encoded as JPEG at 0.8, stepping down through 0.7, 0.6 and 0.5 until it is 100 KB or less. If no quality fits, the smallest is sent and flagged overTarget in the client log. The camera stays at 720p for the quality checks.",
+      "verification": "selfie-size.test.ts: 720×1280 → 360×640, 1280×720 → 640×360, 480×640 unchanged, no upscaling, decoded byte count, 0.8 used when it fits, step-down, smallest when nothing fits, null without JPEG. capture-quality.test.ts pins the constants (replaces the old '≥ 1280 / ≥ 0.9' test).",
+      "status": "pass",
+      "evidence": [
+        "code (2026-12-01, branch fix/selfie-upload-size): the tests above pass. captureSelfie draws the whole frame scaled to selfieSize and encodes through pickEncoding."
+      ]
+    },
+    {
+      "id": "R10",
+      "stage": "code",
+      "expectation": "Every face check logs and audits the width, height and byte size of the image Prembly received. Width and height are read on the server from the JPEG or PNG header, never taken from the client; they are null for other formats.",
+      "verification": "image-info.test.ts (JPEG SOF, PNG IHDR, unknown format gives null sizes and keeps the bytes). manual-review.test.ts 'logs and audits the width, height and bytes…' covers both the failed and the passed check.",
+      "status": "pass",
+      "evidence": [
+        "code: the tests above pass. Full suite: 3580 tests pass; the only failures are the 6 pglite files that cannot load locally. tsc and eslint clean on the changed files."
+      ]
+    },
+    {
       "id": "H1",
       "stage": "external",
       "expectation": "Phone test on dev: looking down at the screen, half-closed eyes, a forward head tilt and a second face each block capture with the right message. Looking at the lens with a level head captures within a few seconds. A headwrap that leaves the brows visible is not blocked.",
@@ -118,6 +138,14 @@
       "verification": "Vercel logs for liveness.provider_failed with providerCode 02, plus a Pro-side observation.",
       "status": "pending",
       "evidence": []
+    },
+    {
+      "id": "H4",
+      "stage": "external",
+      "expectation": "After deploy, dev selfies arrive at a longest side of 640 px or less and 100 KB or less, and Prembly returns 00 or 01, not 02, for well-taken selfies.",
+      "verification": "Vercel logs: liveness.provider_* lines show imageWidth, imageHeight and imageBytes next to providerCode across several Tier 3 attempts.",
+      "status": "pending",
+      "evidence": []
     }
   ],
   "remainingWork": {
@@ -129,6 +157,7 @@
     ],
     "external": [
       "Send the logged 02 references (liveness.provider_failed, providerCode 02) and the two incident reports to Prembly; ask why their dashboard shows 'Face mismatch' for 02.",
+      "Ask Prembly whether there is a maximum size or resolution for the nin_w_face image, and switch to their limit if one exists.",
       "H1 phone test on dev.",
       "H2 live Prembly pass.",
       "Decide LIVENESS_MANUAL_REVIEW_AFTER per environment (default 3) and tell Care how to find and clear pending flags until the screen exists."

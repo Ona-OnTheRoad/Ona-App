@@ -34,6 +34,7 @@ import {
   refundLivenessAttempt,
 } from "@/lib/server/identity/liveness/guard";
 import { FACE_SERVICE_UNAVAILABLE_MESSAGE } from "@/lib/server/identity/liveness/face-fail";
+import { selfieImageInfo } from "@/lib/server/identity/liveness/image-info";
 import {
   isManualReviewPending,
   loadLivenessMeta,
@@ -115,12 +116,17 @@ export async function POST(req: Request) {
   if (limited) return limited;
 
   const result = await verifyFaceWithPrembly({ imageBase64: selfie.base64, nin });
+  // Size Prembly received, to link image size to response codes.
+  const image = selfieImageInfo(selfie.base64, selfie.bytes);
   const attempt = {
     challenges: b.challenges ?? [],
     durationMs: b.durationMs ?? null,
     provider: result.provider,
     mode: result.mode,
     checkMode: result.checkMode,
+    imageWidth: image.width,
+    imageHeight: image.height,
+    imageBytes: image.bytes,
   };
 
   // One line per face check, pass or fail: the raw face response code and
@@ -132,6 +138,9 @@ export async function POST(req: Request) {
     operation: result.checkMode,
     ...(result.providerCode != null ? { providerCode: result.providerCode } : {}),
     ...(result.reference ? { reference: result.reference } : {}),
+    ...(image.width != null ? { imageWidth: image.width } : {}),
+    ...(image.height != null ? { imageHeight: image.height } : {}),
+    imageBytes: image.bytes,
   };
   if (result.ok) {
     serverLogger.info("liveness.provider_passed", { ...checkLog, outcome: "passed" }, req);
