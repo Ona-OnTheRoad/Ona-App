@@ -8,6 +8,8 @@ import { formatWait } from "@/lib/format-wait";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Room for the 15s provider timeout plus auth and rate-limit checks. */
+export const maxDuration = 30;
 
 const bodySchema = z.object({
   accountNumber: z.string().min(10).max(12),

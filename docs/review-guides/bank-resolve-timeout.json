@@ -1,0 +1,86 @@
+{
+  "schemaVersion": 1,
+  "id": "bank-resolve-timeout",
+  "title": "Bank name lookup waits long enough for slow banks (8s → 15s provider timeout)",
+  "plan": "docs/review-guides/bank-resolve-timeout.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "provider-timeout-15s",
+      "stage": "code",
+      "expectation": "resolveBankAccount aborts the Flutterwave accounts/resolve fetch after 15s instead of 8s.",
+      "affectedAreas": [
+        "src/lib/server/payments/resolve-account.ts"
+      ],
+      "verification": "Source inspection: TIMEOUT_MS is 15_000 and is the value passed to AbortSignal.timeout.",
+      "status": "pending",
+      "evidence": [
+        "resolve-account.ts: TIMEOUT_MS = 15_000, passed to AbortSignal.timeout. New test asserts AbortSignal.timeout is called with 15_000; it fails when the value is reverted to 8_000 (checked locally), passes at 15_000. Uncommitted working tree on fix/bank-resolve-timeout."
+      ]
+    },
+    {
+      "id": "route-max-duration",
+      "stage": "code",
+      "expectation": "/api/payments/resolve-account sets maxDuration = 30, so the 15s provider wait plus the auth and rate-limit checks fits inside the function limit.",
+      "affectedAreas": [
+        "src/app/api/payments/resolve-account/route.ts"
+      ],
+      "verification": "Source inspection; build succeeds with the route segment config.",
+      "status": "pending",
+      "evidence": [
+        "route.ts: export const maxDuration = 30. tsc --noEmit clean locally apart from pre-existing *.pglite.test.ts errors (@electric-sql/pglite not installed locally).",
+        "CI on PR #160 at 2ac1fa85: Build, Lint & Type Check and Tests all pass (actions run 46596973876); Vercel ona-dev-app preview deployed."
+      ]
+    },
+    {
+      "id": "timeout-still-unavailable",
+      "stage": "code",
+      "expectation": "A fetch that rejects (abort or timeout) still returns status unavailable / code provider_error, never not_found. The route maps it to 503 resolve_unavailable.",
+      "affectedAreas": [
+        "src/lib/server/payments/resolve-account.ts",
+        "src/lib/server/payments/__tests__/resolve-account.test.ts"
+      ],
+      "verification": "Unit test: mocked fetch rejects with a TimeoutError DOMException and the result is unavailable/provider_error. Existing route tests still pass.",
+      "status": "pending",
+      "evidence": [
+        "resolve-account.test.ts 'waits up to 15s, and a timed-out lookup is unavailable, never not_found': fetch rejects on an aborted TimeoutError signal, result is unavailable/provider_error. Route tests (503 resolve_unavailable mapping) pass unchanged."
+      ]
+    },
+    {
+      "id": "save-paths-unchanged",
+      "stage": "code",
+      "expectation": "bankNameForSave callers (signup preflight, bank-save, security action) keep their outcomes: save_unresolved stores a null name, reject returns 503. A request body name is never stored.",
+      "affectedAreas": [
+        "src/lib/server/signup/preflight.ts",
+        "src/lib/server/payments/bank-save.ts",
+        "src/app/api/security/action/route.ts"
+      ],
+      "verification": "Existing resolve-account and save-path tests pass unchanged; no diff in these files.",
+      "status": "pending",
+      "evidence": [
+        "No diff in preflight.ts, bank-save.ts or security/action/route.ts. 10 related vitest files / 154 tests pass, including bankNameForSave and save-path suites."
+      ]
+    },
+    {
+      "id": "live-slow-bank-resolves",
+      "stage": "live",
+      "expectation": "On dev.o-n-a.io, a name lookup on /settings/payments/bank for the previously failing bank returns the holder name. If it still fails, the Vercel log shows the api.flutterwave.com call as the slow one.",
+      "affectedAreas": [
+        "dev.o-n-a.io deployment"
+      ],
+      "verification": "Manual lookup after deploy, plus the Vercel request log with outgoing-call timing.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Verified none planned beyond this change; caching or a single retry would be a separate guide if timeouts continue."
+    ],
+    "external": [
+      "Deploy to dev.o-n-a.io.",
+      "Confirm from the Vercel log of a slow lookup that the time is in the Flutterwave call.",
+      "Re-test the previously failing bank on /settings/payments/bank."
+    ]
+  }
+}
