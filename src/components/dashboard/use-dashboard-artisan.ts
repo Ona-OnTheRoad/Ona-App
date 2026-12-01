@@ -50,10 +50,9 @@ export function useDashboardArtisan({
         /* offline */
       }
     };
-    // Care profile changes rarely, and the local copy below paints first
-    // delay the refresh until just after first paint instead of racing the
-    // boot /api/jobs loads.
-    const first = window.setTimeout(() => void sync(), 800);
+    // Sync Care promptly so Tier-2 banner matches server on dashboard land
+    // (local artisan stash can be stale after login).
+    const first = window.setTimeout(() => void sync(), 0);
     // Data saver: care profile changes rarely 3 min backup
     const poll = window.setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;

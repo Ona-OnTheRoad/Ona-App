@@ -16,6 +16,29 @@ describe("login profile persistence failure semantics", () => {
     expect(sb.calls[2].steps[0].args).toEqual(["user_id, business_name, primary_service, services, years_experience, bio, service_radius_km, status, verified, nin_verified, bvn_verified, gov_id_review_status, tier2_approved_at, gov_id_kind, gov_id_front_url, face_liveness_verified, face_liveness_at, liveness_passed_at, docs_status, docs_rating_boost_applied, certification_file_name, certification_file_url, skills, rating_avg, jobs_completed, labour_prices, pricing_currency, vehicle_focus, guarantor, created_at, bank_name, bank_account_name, bank_account_number, bank_code"]);
   });
 
+  it("hydrates verification banner fields on motorist login", async () => {
+    const sb = scriptedDb({
+      profiles: [{ data: { ...sharedProfile, phone_verified: true } }],
+      motorist_profiles: [{ data: motorist }],
+      repair_pro_profiles: [{ data: null }],
+    });
+    vi.mocked(createServiceSupabase).mockReturnValue(sb as never);
+    const result = await loadOrRepairLoginProfile("user-1", "ada@example.com", {});
+    expect(result).toMatchObject({
+      profile: {
+        phoneVerified: true,
+        govIdVerified: true,
+        identityReviewStatus: "approved",
+        identityVerifiedAt: "2026-01-02",
+        govIdKind: "passport",
+        ninVerified: true,
+        bvnVerified: true,
+      },
+    });
+    expect(sb.calls[1].steps[0].args[0]).toContain("first_service_at");
+    expect(sb.calls[1].steps[0].args[0]).toContain("identity_submitted_at");
+  });
+
   it("hydrates Tier 2 govIdVerified and identityReviewStatus on Service Pro login", async () => {
     const submitted = { ...pro, status: "pending", verified: false, gov_id_review_status: "submitted" };
     const sbSub = scriptedDb({

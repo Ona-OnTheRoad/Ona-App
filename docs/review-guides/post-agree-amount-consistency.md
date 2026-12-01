@@ -34,11 +34,11 @@ Inspect each criterion in `post-agree-amount-consistency.json` against the revie
 
 Code / tests / review:
 
-- Independent review against the implementation commit.
+- Optional independent review against merge `05e26680` (PR #155).
 
 External / hosted:
 
-- Live job: after agree, incoming / checkout summary / bank amount / release breakdown show the same total; Pro payout ≈ 87.5% of that total.
+- Live same-total: **confirmed 2026-12-01** (Segun).
 
 ## Closeout
 

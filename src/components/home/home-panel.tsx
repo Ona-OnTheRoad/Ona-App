@@ -12,6 +12,7 @@ import { HomeVerifyPanel } from "@/components/auth/verification-gate-banner";
 import { useMotoristJobsByPro } from "@/lib/jobs/use-motorist-jobs-by-pro";
 import { useT } from "@/lib/i18n";
 import { useApp } from "@/lib/store";
+import { useRefreshOwnProfileOnMount } from "@/lib/store/use-refresh-own-profile-on-mount";
 import type { Technician } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { CustomerOpenJobs } from "@/components/home/customer-open-jobs";
@@ -68,15 +69,22 @@ export function HomePanel({
     theme,
     accountType,
     isAuthenticated,
+    backendUserId,
     refreshNearbyPros,
     helpingSomeoneElse,
     userProfile,
     category,
     setCategory,
+    refreshOwnProfile,
   } = useApp();
   const isLight = theme === "light";
   const [refreshingPros, setRefreshingPros] = useState(false);
   const verifyPanelReady = useVerifyPanelReady();
+  useRefreshOwnProfileOnMount(
+    isAuthenticated,
+    backendUserId,
+    refreshOwnProfile,
+  );
 
   /** Address confirmed → show trade strip under the field (no chip). */
   const addressConfirmed = helpingSomeoneElse;

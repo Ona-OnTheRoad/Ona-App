@@ -26,6 +26,7 @@ const full = {
 
 beforeEach(() => {
   load.mockReset();
+  vi.useRealTimers();
 });
 
 describe("hydrateSessionProfile", () => {
@@ -33,6 +34,7 @@ describe("hydrateSessionProfile", () => {
     load.mockResolvedValue(full);
     const out = await hydrateSessionProfile("u1", thin);
     expect(load).toHaveBeenCalledWith("u1", { force: true });
+    expect(load).toHaveBeenCalledTimes(1);
     expect(out).toMatchObject({
       phoneVerified: true,
       govIdVerified: true,
@@ -42,14 +44,33 @@ describe("hydrateSessionProfile", () => {
     });
   });
 
-  it("keeps the login profile when /api/profile fails", async () => {
-    load.mockRejectedValue(new Error("offline"));
-    await expect(hydrateSessionProfile("u1", thin)).resolves.toBe(thin);
+  it("retries once when the first load fails, then returns full profile", async () => {
+    vi.useFakeTimers();
+    load.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce(full);
+    const pending = hydrateSessionProfile("u1", thin);
+    await vi.advanceTimersByTimeAsync(250);
+    const out = await pending;
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(out).toMatchObject({ phoneVerified: true, govIdVerified: true });
   });
 
-  it("keeps the login profile when /api/profile returns null", async () => {
-    load.mockResolvedValue(null);
-    await expect(hydrateSessionProfile("u1", thin)).resolves.toBe(thin);
+  it("keeps the login profile when both attempts fail", async () => {
+    vi.useFakeTimers();
+    load.mockRejectedValue(new Error("offline"));
+    const pending = hydrateSessionProfile("u1", thin);
+    await vi.advanceTimersByTimeAsync(250);
+    await expect(pending).resolves.toBe(thin);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries when the first load returns null", async () => {
+    vi.useFakeTimers();
+    load.mockResolvedValueOnce(null).mockResolvedValueOnce(full);
+    const pending = hydrateSessionProfile("u1", thin);
+    await vi.advanceTimersByTimeAsync(250);
+    const out = await pending;
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(out.phoneVerified).toBe(true);
   });
 
   it("keeps primaryAccountType from the login profile when the server omits it", async () => {

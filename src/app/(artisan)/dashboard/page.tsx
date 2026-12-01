@@ -33,6 +33,7 @@ import {
   proT2CareApproved,
 } from "@/lib/pro-switch-onboarding";
 import { useApp } from "@/lib/store";
+import { useRefreshOwnProfileOnMount } from "@/lib/store/use-refresh-own-profile-on-mount";
 
 export default function TechnicianDashboardPage() {
   const router = useRouter();
@@ -50,6 +51,7 @@ export default function TechnicianDashboardPage() {
     userProfile,
     proServices,
     setProOnboardingSheetRequired,
+    refreshOwnProfile,
   } = useApp();
   const isLight = theme === "light";
   const dualCtoPro = isCustomerToProDualPath({
@@ -58,6 +60,11 @@ export default function TechnicianDashboardPage() {
     accountType,
     primaryAccountType,
   });
+  useRefreshOwnProfileOnMount(
+    isAuthenticated,
+    backendUserId,
+    refreshOwnProfile,
+  );
   // No /api/jobs fetching or polling until the pro is verified and in good standing.
   const proJobsEligible = useProJobsEligible();
   const [liveBusy, setLiveBusy] = useState(false);

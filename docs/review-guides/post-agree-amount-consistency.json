@@ -3,7 +3,7 @@
   "id": "post-agree-amount-consistency",
   "title": "Post-agree labour + call-out amount consistency",
   "plan": "docs/review-guides/post-agree-amount-consistency.md",
-  "reviewedCommit": null,
+  "reviewedCommit": "05e26680",
   "requirements": [
     {
       "id": "incoming-one-quote",
@@ -60,16 +60,18 @@
       "stage": "live",
       "expectation": "After agree, incoming, checkout, bank VA, and release screens show the same labour+call-out total.",
       "verification": "Manual agreed job through pay and release UI",
-      "status": "pending",
-      "evidence": []
+      "status": "pass",
+      "evidence": [
+        "2026-12-01: Segun confirmed live same-total across post-agree surfaces"
+      ]
     }
   ],
   "remainingWork": {
     "code": [
-      "Independent review against the implementation commit."
+      "Optional: independent review against 05e26680 (PR #155)."
     ],
     "external": [
-      "Live same-total check (live-same-total) still pending."
+      "verified-none — live-same-total confirmed 2026-12-01."
     ]
   }
 }
