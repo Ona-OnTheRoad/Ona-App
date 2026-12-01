@@ -36,7 +36,7 @@ describe("sendSignupConfirmationEmail branding", () => {
     });
     expect(res).toEqual({ ok: true, id: "email_1" });
     const body = lastBody();
-    expect(body.html).toContain(">Ona</p>");
+    expect(body.html).toContain('alt="Ona"');
     for (const part of [body.html, body.text, body.subject]) {
       expect(part).not.toMatch(/Oga|Mecho/);
     }

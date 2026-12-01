@@ -13,7 +13,7 @@ Paste each file into **Supabase Dashboard → Authentication → Email Templates
 
 ## Before you paste
 - **Support address:** every template uses `support@o-n-a.io`. Find and replace it with your real support address. Supabase templates cannot read environment variables.
-- **Logo:** the header is a text wordmark. Each file has a comment showing where to put a logo `<img>` once the logo is hosted at a public URL.
+- **Logo:** the header loads the real Ona logo from `{{ .SiteURL }}/brand/email-logo.png` (file `public/brand/email-logo.png`). It only shows once the app is deployed at the Site URL; until then the email shows the word "Ona" instead.
 - **Do not change** the `{{ .ConfirmationURL }}`, `{{ .Token }}`, `{{ .SiteURL }}`, `{{ .Email }}` and `{{ .NewEmail }}` placeholders. Supabase fills them in.
 - **Site URL:** set Authentication → URL Configuration → Site URL to the production domain, or the footer and links will point at localhost.
 

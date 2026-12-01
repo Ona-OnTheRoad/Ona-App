@@ -64,7 +64,7 @@ export function renderEmail(c: EmailContent): { html: string; text: string } {
   <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background-color:#ffffff;border-radius:12px;overflow:hidden;">
     <tr><td style="background-color:#ff6b35;height:6px;line-height:6px;font-size:6px;">&nbsp;</td></tr>
     <tr><td style="padding:28px 32px 0 32px;font-family:${FONT};">
-      <p style="margin:0;font-size:26px;font-weight:800;color:#323231;letter-spacing:-0.5px;">Ona</p>
+      <a href="${escapeHtml(appUrl)}" style="text-decoration:none;"><img src="${escapeHtml(appUrl)}/brand/email-logo.png" alt="Ona" width="96" height="35" style="display:block;border:0;outline:none;height:35px;width:96px;font-size:26px;font-weight:800;color:#323231;"></a>
       <p style="margin:2px 0 0 0;font-size:13px;color:#71717a;">Roadside help when you need it</p>
     </td></tr>
     <tr><td style="padding:24px 32px 8px 32px;font-family:${FONT};color:#18181b;">

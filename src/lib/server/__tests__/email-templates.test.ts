@@ -20,7 +20,7 @@ describe("every app email shares the Ona layout", () => {
   it.each(["welcome (customer)", "welcome (pro)", "otp login", "otp verify", "payout alert", "egress alert"])("%s: branded, complete, with a plain-text twin", (name) => {
     const e = ALL().find(([n]) => n === name)![1];
     expect(e.subject.length).toBeGreaterThan(5);
-    expect(e.html).toContain(">Ona</p>");
+    expect(e.html).toContain('src="https://app.example.test/brand/email-logo.png" alt="Ona"');
     expect(e.html).toContain("Roadside help when you need it");
     expect(e.html).toContain("<!DOCTYPE html>");
     expect(e.html).toContain("https://app.example.test");
@@ -66,7 +66,8 @@ describe("escaping", () => {
     expect(w.html).toContain("&lt;script&gt;x&lt;/script&gt;");
     expect(w.html).toContain("help&amp;care@ona.test");
     const a = payoutFloatAlertEmail({ summary: "<img src=x onerror=1>", guidance: "g" });
-    expect(a.html).not.toContain("<img");
+    expect(a.html).not.toContain("<img src=x");
+    expect(a.html).toContain("&lt;img src=x onerror=1&gt;");
     const g = egressIpAlertEmail({ ip: "<b>1</b>", expected: ["\"x\""] });
     expect(g.html).not.toContain("<b>1</b>");
   });
