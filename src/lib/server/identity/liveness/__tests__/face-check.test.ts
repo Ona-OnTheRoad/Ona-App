@@ -305,7 +305,7 @@ describe("liveness evidence helpers", () => {
 
   it("buildLivenessMeta keeps provider evidence and no identity data", () => {
     const meta = buildLivenessMeta(
-      { ok: true, provider: "prembly", mode: "live", checkMode: "nin_face", reference: "", confidence: null },
+      { ok: true, provider: "prembly", mode: "live", checkMode: "nin_face", reference: "", confidence: null, providerCode: null },
       3_000,
       "2026-11-23T00:00:00.000Z",
     );

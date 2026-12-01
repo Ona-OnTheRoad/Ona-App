@@ -6,6 +6,8 @@
  * A bare `passed: true` is never trusted. On provider success the selfie,
  * evidence (liveness_meta) and flags are written together, then visibility is
  * recomputed. Without Prembly in production it fails closed (503).
+ * After LIVENESS_MANUAL_REVIEW_AFTER failed face matches the Pro is routed to
+ * Care review (manual-review.ts) and Prembly is no longer called.
  */
 
 import { z } from "zod";
@@ -27,7 +29,17 @@ import {
   ninOnFile,
   parseSelfie,
 } from "@/lib/server/identity/liveness/evidence";
-import { guardLivenessAttempt } from "@/lib/server/identity/liveness/guard";
+import {
+  guardLivenessAttempt,
+  refundLivenessAttempt,
+} from "@/lib/server/identity/liveness/guard";
+import { FACE_SERVICE_UNAVAILABLE_MESSAGE } from "@/lib/server/identity/liveness/face-fail";
+import {
+  isManualReviewPending,
+  loadLivenessMeta,
+  MANUAL_REVIEW_MESSAGE,
+  recordFaceFailure,
+} from "@/lib/server/identity/liveness/manual-review";
 import {
   loadNinLookup,
   NIN_UNCONFIRMED_MESSAGE,
@@ -78,6 +90,12 @@ export async function POST(req: Request) {
     .maybeSingle();
   if (!pro) return apiFail("No Service Pro profile for this account.", 404, "not_pro");
 
+  // Too many failed matches: Care decides now. No attempt, no provider call.
+  const metaState = await loadLivenessMeta(supabase, userId);
+  if (isManualReviewPending(metaState.meta)) {
+    return apiFail(MANUAL_REVIEW_MESSAGE, 422, "liveness_manual_review");
+  }
+
   const nin = faceCheckMode() === "nin_face" ? ninOnFile(pro) : null;
   if (faceCheckMode() === "nin_face") {
     if (!nin) {
@@ -105,12 +123,23 @@ export async function POST(req: Request) {
     checkMode: result.checkMode,
   };
 
+  // One line per face check, pass or fail: the raw face response code and
+  // Prembly's reference let us report outages to Prembly. Identifiers only:
+  // never the NIN, image or provider text (that goes to audit, sanitized).
+  const checkLog = {
+    route: "/api/liveness/verify",
+    provider: result.provider,
+    operation: result.checkMode,
+    ...(result.providerCode != null ? { providerCode: result.providerCode } : {}),
+    ...(result.reference ? { reference: result.reference } : {}),
+  };
+  if (result.ok) {
+    serverLogger.info("liveness.provider_passed", { ...checkLog, outcome: "passed" }, req);
+  }
+
   if (!result.ok) {
-    // Identifiers only: never the NIN, image or provider text (that goes to audit, sanitized).
     serverLogger.warn("liveness.provider_failed", {
-      route: "/api/liveness/verify",
-      provider: result.provider,
-      operation: result.checkMode,
+      ...checkLog,
       outcome: result.reason,
       errorCode: result.code,
       ...(result.httpStatus != null ? { status: result.httpStatus } : {}),
@@ -128,13 +157,36 @@ export async function POST(req: Request) {
         confidence: result.confidence,
         httpStatus: result.httpStatus ?? null,
         providerMessage: result.providerMessage ?? null,
+        providerCode: result.providerCode,
+        reference: result.reference,
       },
     }).catch(() => undefined);
-    if (result.code === ID_LOOKUP_NOT_CONFIGURED) {
-      return apiFail(result.message, 503, "liveness_unavailable");
+    const flagged = await recordFaceFailure(
+      supabase, userId, metaState, result.reason, new Date().toISOString(),
+    );
+    if (flagged) {
+      await writePlatformAudit({
+        actorId: userId,
+        actorRole: "repair_pro",
+        action: "pro.liveness.manual_review",
+        targetType: "repair_pro_profiles",
+        targetId: userId,
+        newValue: { reason: result.reason, checkMode: result.checkMode },
+      }).catch(() => undefined);
+      return apiFail(MANUAL_REVIEW_MESSAGE, 422, "liveness_manual_review");
     }
-    if (isFaceCheckOutage(result)) {
-      return apiFail("Face verification is busy. Please try again shortly.", 503, "liveness_unavailable");
+    // Our configuration or the provider is down (Prembly "02" and any code
+    // other than 00/01): not the Pro's attempt. Give the budget back and ask
+    // them to try later; never reject.
+    if (result.code === ID_LOOKUP_NOT_CONFIGURED || isFaceCheckOutage(result)) {
+      await refundLivenessAttempt(req, userId);
+      const res = apiFail(
+        result.code === ID_LOOKUP_NOT_CONFIGURED ? result.message : FACE_SERVICE_UNAVAILABLE_MESSAGE,
+        503,
+        "liveness_unavailable",
+      );
+      res.headers.set("Retry-After", "120");
+      return res;
     }
     return apiFail(
       userMessageForFaceFail(result.reason),
@@ -173,7 +225,11 @@ export async function POST(req: Request) {
     action: "pro.liveness.passed",
     targetType: "repair_pro_profiles",
     targetId: userId,
-    newValue: { ...attempt, reference: result.reference || null },
+    newValue: {
+      ...attempt,
+      reference: result.reference || null,
+      providerCode: result.providerCode,
+    },
   }).catch(() => undefined);
 
   return apiOk({ recorded: true, faceLivenessVerified: true, verifiedAt: now });

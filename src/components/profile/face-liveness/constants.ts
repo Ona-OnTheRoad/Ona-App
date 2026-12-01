@@ -43,3 +43,39 @@ export const WASM_CDN =
   "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 export const MODEL_URL =
   "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+
+/** Two so a second face in view can be refused; challenges still use the first. */
+export const LANDMARKER_NUM_FACES = 2;
+
+/**
+ * Final Tier 3 photo step (after the challenges). Estimates until tuned on
+ * phones (review guide selfie-capture-quality H1).
+ */
+export const CAPTURE_STABLE_MS = 500;
+export const CAPTURE_TIMEOUT_MS = 12_000;
+/** Head pose limits, degrees. */
+export const POSE_MAX_PITCH_DEG = 12;
+export const POSE_MAX_YAW_DEG = 12;
+export const POSE_MAX_ROLL_DEG = 10;
+/** Eyes: mean eyeBlink score above this, or eye aspect ratio below, is "not open". */
+export const EYE_BLINK_MAX = 0.4;
+export const EYE_EAR_MIN = 0.19;
+/** Gaze: mean eyeLook* score above this is "not looking at the lens". */
+export const GAZE_LOOK_MAX = 0.35;
+/** Iris: offset from the eye centre as a fraction of eye width. */
+export const IRIS_DOWN_MAX = 0.12;
+export const IRIS_SIDE_MAX = 0.15;
+/** Landmark box must stay this far inside the frame (normalised). */
+export const FRAME_MARGIN = 0.02;
+/** Face luma (0-255): below BLOCK refuses; below DIM or backlit only hints. */
+export const FACE_LUMA_BLOCK = 45;
+export const FACE_LUMA_DIM = 90;
+export const BACKLIGHT_DIFF = 50;
+
+export const CAPTURE_PROMPT = "Look straight at the camera lens";
+export const CAPTURE_TIPS: readonly string[] = [
+  "Look at the camera lens, not the screen",
+  "Hold the phone at eye level, head level",
+  "Face a window or light",
+  "Keep brows and eyes uncovered (headwraps and hijabs are fine)",
+];

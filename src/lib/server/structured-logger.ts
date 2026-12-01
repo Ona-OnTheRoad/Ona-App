@@ -4,6 +4,9 @@ const SAFE_CONTEXT_KEYS = new Set([
   "status", "outcome", "attempt", "errorCode", "errorName",
   // Bank name lookup diagnostics: never a full account number or holder name.
   "durationMs", "httpStatus", "bankCode", "accountLast4",
+  // Identity provider diagnostics: raw response code and the provider's own
+  // verification reference (never a NIN, image or provider text).
+  "providerCode", "reference",
 ]);
 
 type LogContext = Record<string, unknown>;

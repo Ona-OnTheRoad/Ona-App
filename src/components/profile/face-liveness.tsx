@@ -5,8 +5,10 @@
  * MediaPipe Face Landmarker (live stream only no video file stored).
  * Random challenges · anti-spoof heuristics · 6-fail lockout · copper success.
  *
- * With `serverVerify` (Tier 3) the challenge is only a UX gate: one frame is
- * sent to /api/liveness/verify and success waits for the server's verdict.
+ * With `serverVerify` (Tier 3) the challenge is only a UX gate. A separate
+ * photo step then waits for a level head, open eyes and a gaze at the lens
+ * (capture-quality.ts); that frame is sent to /api/liveness/verify and
+ * success waits for the server's verdict.
  */
 
 import { useRouter } from "next/navigation";
@@ -59,6 +61,9 @@ export function FaceLiveness({
       onClose={live.cancelAndClose}
       ninIssue={live.ninIssue}
       onFixNin={onFixNin ?? (() => router.push("/verify/tier-2"))}
+      showTips={serverVerify}
+      hint={live.hint}
+      manualReview={live.manualReview}
     />
   );
 }

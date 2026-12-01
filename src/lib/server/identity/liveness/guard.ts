@@ -4,6 +4,7 @@ import { apiFail } from "@/lib/server/api-json";
 import { clientIp } from "@/lib/server/modules/security";
 import {
   rateLimitAsync,
+  rateLimitRefundAsync,
   rateLimitUnavailableResponse,
 } from "@/lib/server/modules/rate-limit";
 
@@ -11,6 +12,20 @@ import {
 export const LIVENESS_USER_LIMIT = 5;
 export const LIVENESS_IP_LIMIT = 20;
 export const LIVENESS_WINDOW_MS = 30 * 60_000;
+
+const userKey = (userId: string) => `liveness:user:${userId}`;
+const ipKey = (req: Request) => `liveness:ip:${clientIp(req)}`;
+
+/**
+ * Give the attempt back when the provider was down: an outage is not the
+ * Pro's attempt (Prembly "02" and similar). Best effort, never throws.
+ */
+export async function refundLivenessAttempt(req: Request, userId: string): Promise<void> {
+  await Promise.all([
+    rateLimitRefundAsync(userKey(userId)),
+    rateLimitRefundAsync(ipKey(req)),
+  ]).catch(() => undefined);
+}
 
 /**
  * Per-user and per-IP budget for /api/liveness/verify. Returns a response to
@@ -22,8 +37,8 @@ export async function guardLivenessAttempt(
 ): Promise<Response | null> {
   try {
     for (const [key, limit] of [
-      [`liveness:user:${userId}`, LIVENESS_USER_LIMIT],
-      [`liveness:ip:${clientIp(req)}`, LIVENESS_IP_LIMIT],
+      [userKey(userId), LIVENESS_USER_LIMIT],
+      [ipKey(req), LIVENESS_IP_LIMIT],
     ] as const) {
       const budget = await rateLimitAsync({ key, limit, windowMs: LIVENESS_WINDOW_MS });
       if (!budget.ok) {

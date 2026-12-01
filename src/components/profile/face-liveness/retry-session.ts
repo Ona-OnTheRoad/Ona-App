@@ -1,6 +1,11 @@
 import type { RefObject } from "react";
 import { formatRemaining, getLivenessLock } from "@/lib/liveness/lockout";
-import { CAMERA_VIDEO_CONSTRAINTS, MODEL_URL, WASM_CDN } from "./constants";
+import {
+  CAMERA_VIDEO_CONSTRAINTS,
+  LANDMARKER_NUM_FACES,
+  MODEL_URL,
+  WASM_CDN,
+} from "./constants";
 import type { FaceLandmarkerInstance, LivenessPhase } from "./types";
 
 type RetryDeps = {
@@ -73,7 +78,7 @@ export function retryLivenessSession({
               delegate: "CPU",
             },
             runningMode: "VIDEO",
-            numFaces: 1,
+            numFaces: LANDMARKER_NUM_FACES,
             outputFaceBlendshapes: true,
             outputFacialTransformationMatrixes: true,
           },

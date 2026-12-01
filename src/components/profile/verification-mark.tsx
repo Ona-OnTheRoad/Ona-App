@@ -8,6 +8,7 @@ import {
   type VerificationTier,
 } from "@/lib/profile-system";
 import type { UserProfile } from "@/lib/types";
+import { identityStepDone, identityStepLabel } from "@/lib/verification-step";
 import { cn } from "@/lib/utils";
 
 export function VerificationMark({
@@ -79,12 +80,8 @@ export function TierProgress({
     },
     {
       n: 2 as const,
-      label: "NIN + BVN + Face",
-      done: Boolean(
-        profile?.ninVerified &&
-        profile?.bvnVerified &&
-        (profile?.faceLivenessVerified || profile?.identityVerifiedAt),
-      ),
+      label: identityStepLabel(profile),
+      done: identityStepDone(profile),
     },
     {
       n: 3 as const,

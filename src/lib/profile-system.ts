@@ -4,6 +4,7 @@
 
 import { DEFAULT_RADIUS_KM, MAX_RADIUS_KM } from "@/lib/matching";
 import type { AccountType, ProService, UserProfile } from "@/lib/types";
+import { identityStepDone } from "./verification-step";
 
 export const BIO_MAX = 144;
 
@@ -81,13 +82,7 @@ export function resolveVerificationTier(
 ): VerificationTier {
   if (!profile) return 1;
   if (profile.inPersonVerified) return 3;
-  if (
-    profile.ninVerified &&
-    profile.bvnVerified &&
-    (profile.faceLivenessVerified || profile.identityVerifiedAt)
-  ) {
-    return 2;
-  }
+  if (identityStepDone(profile)) return 2;
   // Phone/email verified after signup OTP flows
   if (profile.phoneVerified && profile.emailVerified) return 1;
   // Default: registered phone/email count as tier 1 progress

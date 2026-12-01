@@ -52,6 +52,41 @@ function localLimit(opts: Options): Result {
   return { ok: true };
 }
 
+// Give back one unit (never below zero); the key keeps its expiry.
+export const RATE_REFUND_SCRIPT = `
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if count > 0 then redis.call('DECR', KEYS[1]) end
+return 1
+`;
+
+/**
+ * Return one unit taken by rateLimitAsync, for a request the caller decides
+ * should not count (e.g. the upstream provider was down). Best effort: a
+ * failure leaves the unit spent and never throws.
+ */
+export async function rateLimitRefundAsync(key: string): Promise<void> {
+  if (!key) return;
+  const url = (process.env.UPSTASH_REDIS_REST_URL || "").trim();
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  if (!url || !token) {
+    const bucket = buckets.get(key);
+    if (bucket && bucket.count > 0) bucket.count--;
+    return;
+  }
+  try {
+    const digest = createHash("sha256").update(key).digest("hex");
+    await fetch(url.replace(/\/$/, ""), {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(["EVAL", RATE_REFUND_SCRIPT, 1, `ona:rl:v2:${digest}`]),
+      signal: AbortSignal.timeout(2_000),
+      cache: "no-store",
+    });
+  } catch {
+    /* best effort */
+  }
+}
+
 /** Redis is mandatory in production and every Vercel deployment, including previews. */
 export async function rateLimitAsync(opts: Options): Promise<Result> {
   if (!opts.key || !Number.isSafeInteger(opts.limit) || opts.limit < 1 ||
