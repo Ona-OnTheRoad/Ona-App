@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Loader2 } from "lucide-react";
 import { Tier1PhoneCard } from "./tier1-phone-card";
 import { Tier2GovernmentIdCard } from "./tier2-government-id-card";
 import { Tier3LivenessCard } from "./tier3-liveness-card";
@@ -28,7 +28,7 @@ export function VerificationScreen({ isLight: propIsLight }: VerificationScreenP
   );
 
   // Customer celebration view when Tier 2 is approved (Image 1 Screen 4)
-  if (!isPro && v.tier2Ok) {
+  if (v.profileReady && !isPro && v.tier2Ok) {
     return <Tier2ApprovedView isLight={isLight} />;
   }
 
@@ -52,8 +52,14 @@ export function VerificationScreen({ isLight: propIsLight }: VerificationScreenP
           Verification
         </h1>
 
+        {!v.profileReady ? (
+          <div className="flex justify-center py-16" aria-busy="true">
+            <Loader2 className="h-6 w-6 animate-spin text-brand" />
+          </div>
+        ) : null}
+
         {/* Vertical Stack of Tier Cards */}
-        <div className="space-y-4">
+        <div className={`space-y-4 ${v.profileReady ? "" : "hidden"}`}>
           {/* Card 1: Tier 1 Phone Verification */}
           <Tier1PhoneCard
             isLight={isLight}

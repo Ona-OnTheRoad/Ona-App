@@ -82,7 +82,7 @@ export async function loadOrRepairLoginProfile(
     admin
       .from("motorist_profiles")
       .select(
-        "vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_review_status, identity_verified_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
+        "vehicle_make, vehicle_model, vehicle_year, plate_number, vehicle_photo, vehicle_common_issues, vehicles, nin_verified, bvn_verified, identity_review_status, identity_verified_at, identity_submitted_at, gov_id_kind, gov_id_front_url, phone_verified, first_service_at, created_at, bank_name, bank_account_name, bank_account_number, bank_code",
       )
       .eq("user_id", userId)
       .maybeSingle(),
@@ -116,6 +116,11 @@ export async function loadOrRepairLoginProfile(
     bvn_verified?: boolean;
     identity_review_status?: string | null;
     identity_verified_at?: string | null;
+    identity_submitted_at?: string | null;
+    gov_id_kind?: string | null;
+    gov_id_front_url?: string | null;
+    phone_verified?: boolean | null;
+    first_service_at?: string | null;
     created_at?: string;
     bank_name?: string | null;
     bank_account_name?: string | null;
@@ -221,6 +226,9 @@ export async function loadOrRepairLoginProfile(
         servedModel: vf.servedModel,
         servedCountry: vf.servedCountry,
         servedLocation: vf.servedLocation,
+        phoneVerified: Boolean(
+          (p as { phone_verified?: boolean }).phone_verified,
+        ),
         bankName: bankName || undefined,
         bankAccountName: bankAccountName || undefined,
         bankAccountNumber: bankAccountNumber || undefined,
@@ -233,6 +241,11 @@ export async function loadOrRepairLoginProfile(
       hasPro,
     };
   }
+
+  const reviewStatus = (mot?.identity_review_status ||
+    (mot?.identity_verified_at
+      ? "approved"
+      : "none")) as UserProfile["identityReviewStatus"];
 
   return {
     profile: profileToUserProfile(p, {
@@ -247,7 +260,17 @@ export async function loadOrRepairLoginProfile(
       vehicles: Array.isArray(mot?.vehicles) ? mot.vehicles : undefined,
       ninVerified: Boolean(mot?.nin_verified),
       bvnVerified: Boolean(mot?.bvn_verified),
+      govIdVerified:
+        reviewStatus === "approved" || Boolean(mot?.identity_verified_at),
       identityVerifiedAt: mot?.identity_verified_at || undefined,
+      identityReviewStatus: reviewStatus,
+      identitySubmittedAt: mot?.identity_submitted_at || undefined,
+      govIdKind: mot?.gov_id_kind || undefined,
+      govIdFrontUrl: mot?.gov_id_front_url || undefined,
+      phoneVerified:
+        Boolean((p as { phone_verified?: boolean }).phone_verified) ||
+        Boolean(mot?.phone_verified),
+      firstServiceAt: mot?.first_service_at || undefined,
       bankName: bankName || undefined,
       bankAccountName: bankAccountName || undefined,
       bankAccountNumber: bankAccountNumber || undefined,

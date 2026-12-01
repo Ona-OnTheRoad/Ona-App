@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 1,
+  "id": "profile-hydrate-seamless",
+  "title": "Seamless verification status after login (no wrong flash)",
+  "plan": "docs/review-guides/profile-hydrate-seamless.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "login-extras-parity",
+      "stage": "code",
+      "expectation": "Login motorist/pro extras include verification fields used by banners and /verify tiers (parity with own-profile).",
+      "verification": "login-profile.ts + login-profile.test.ts; OTP uses loadOrRepairLoginProfile",
+      "status": "pass",
+      "evidence": [
+        "Motorist login maps phoneVerified, identityReviewStatus, govIdVerified, firstServiceAt, gov id fields; pro phoneVerified; OTP verify loads login pack"
+      ]
+    },
+    {
+      "id": "hydrate-retry",
+      "stage": "code",
+      "expectation": "hydrateSessionProfile retries once on failure before returning base.",
+      "verification": "hydrate-session-profile.test.ts",
+      "status": "pass",
+      "evidence": [
+        "250ms retry; tests cover fail-then-success and double-fail"
+      ]
+    },
+    {
+      "id": "landing-refresh",
+      "stage": "code",
+      "expectation": "Customer home and Pro dashboard refresh own profile once when authenticated.",
+      "verification": "home-panel.tsx + dashboard/page.tsx useRefreshOwnProfileOnMount",
+      "status": "pass",
+      "evidence": [
+        "Shared hook on HomePanel and TechnicianDashboardPage"
+      ]
+    },
+    {
+      "id": "verify-no-wrong-flash",
+      "stage": "code",
+      "expectation": "/verify does not present settled wrong tier cards before mount refresh completes.",
+      "verification": "use-verify-identity.ts + verification-screen.tsx",
+      "status": "pass",
+      "evidence": [
+        "profileReady gate; spinner until refresh settles; Tier2ApprovedView only when ready"
+      ]
+    },
+    {
+      "id": "pro-care-sooner",
+      "stage": "code",
+      "expectation": "Dashboard artisan care sync runs promptly on mount (no ~800ms intentional delay).",
+      "verification": "use-dashboard-artisan.ts",
+      "status": "pass",
+      "evidence": [
+        "setTimeout(sync, 0) replaces 800ms delay"
+      ]
+    },
+    {
+      "id": "unit-tests",
+      "stage": "code",
+      "expectation": "Hydrate retry + login extras tests pass.",
+      "verification": "vitest",
+      "status": "pass",
+      "evidence": [
+        "2026-12-01: vitest 3 files / 18 tests pass"
+      ]
+    },
+    {
+      "id": "live-seamless",
+      "stage": "live",
+      "expectation": "After login, dashboard/home banner and opening /verify match server tiers without a multi-second wrong flash.",
+      "verification": "Manual login as partially verified Pro/customer",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review against the implementation commit."
+    ],
+    "external": [
+      "Live seamless check (live-seamless) still pending."
+    ]
+  }
+}

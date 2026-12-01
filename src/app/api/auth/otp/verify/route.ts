@@ -12,10 +12,10 @@ import { createServiceSupabase } from "@/lib/supabase/server";
 import { claimOtpAttempt, consumeOtpOnce } from "@/lib/server/otp/attempts";
 import { guardOtpVerify } from "@/lib/server/otp/verify-guard";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
+import { loadOrRepairLoginProfile } from "@/lib/server/identity/login-profile";
 import { profileToUserProfile } from "@/lib/supabase/mappers";
 import type { ProfileRow } from "@/lib/supabase/types";
-import type { AccountType, ProService } from "@/lib/types";
-import { isProService } from "@/lib/services";
+import type { AccountType } from "@/lib/types";
 import { authOtpVerifyBodySchema as bodySchema } from "@/lib/server/openapi/schemas/auth";
 
 export const runtime = "nodejs";
@@ -302,78 +302,29 @@ export async function POST(req: Request) {
   const accountType: AccountType =
     role === "repair_pro" ? "professional" : "motorist";
 
-  type Bankish = {
-    bank_name?: string | null;
-    bank_account_name?: string | null;
-    bank_account_number?: string | null;
-    bank_code?: string | null;
-    services?: ProService[] | null;
-    primary_service?: string | null;
-    business_name?: string | null;
-    vehicle_make?: string | null;
-    vehicle_model?: string | null;
-    vehicle_year?: string | null;
-  };
-
-  let extras: {
-    services?: ProService[];
-    businessName?: string;
-    vehicleMake?: string;
-    vehicleModel?: string;
-    vehicleYear?: string;
-    bankName?: string;
-    bankAccountName?: string;
-    bankAccountNumber?: string;
-    bankCode?: string;
-  } = {};
-
-  if (accountType === "professional") {
-    const { data: pro } = await supabase
-      .from("repair_pro_profiles")
-      .select("*")
-      .eq("user_id", profileRow.id)
-      .maybeSingle();
-    const pr = pro as Bankish | null;
-    extras = {
-      services:
-        (pr?.services as ProService[]) ||
-        (pr?.primary_service && isProService(pr.primary_service)
-          ? [pr.primary_service]
-          : undefined),
-      businessName: pr?.business_name || undefined,
-      bankName: pr?.bank_name || undefined,
-      bankAccountName: pr?.bank_account_name || undefined,
-      bankAccountNumber: pr?.bank_account_number || undefined,
-      bankCode: pr?.bank_code || undefined,
-    };
-  } else {
-    const { data: mot } = await supabase
-      .from("motorist_profiles")
-      .select("*")
-      .eq("user_id", profileRow.id)
-      .maybeSingle();
-    const m = mot as Bankish | null;
-    extras = {
-      vehicleMake: m?.vehicle_make || undefined,
-      vehicleModel: m?.vehicle_model || undefined,
-      vehicleYear: m?.vehicle_year || undefined,
-      bankName: m?.bank_name || undefined,
-      bankAccountName: m?.bank_account_name || undefined,
-      bankAccountNumber: m?.bank_account_number || undefined,
-      bankCode: m?.bank_code || undefined,
-    };
-  }
-
   const finalProfile: ProfileRow = {
     ...profileRow,
     role,
   };
 
-  const profile = profileToUserProfile(finalProfile, {
-    accountType,
-    phoneVerified: channel === "phone" ? true : undefined,
-    ...extras,
-  });
+  // Same verification-rich login pack as password login (not a thin bank/vehicle stub).
+  const loginPack = await loadOrRepairLoginProfile(
+    profileRow.id,
+    String(profileRow.email || "").trim() || "user@ona.app",
+    { role, account_type: role },
+  );
+  const profile =
+    loginPack && !("deactivated" in loginPack)
+      ? {
+          ...loginPack.profile,
+          accountType,
+          phoneVerified:
+            channel === "phone" ? true : loginPack.profile.phoneVerified,
+        }
+      : profileToUserProfile(finalProfile, {
+          accountType,
+          phoneVerified: channel === "phone" ? true : undefined,
+        });
 
   return apiOk({
     userId: profileRow.id,

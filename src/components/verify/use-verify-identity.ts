@@ -11,6 +11,7 @@ import {
 } from "@/lib/country-id-rules";
 import { splitStoredPhone } from "@/lib/phone-codes";
 import { useApp } from "@/lib/store";
+import { useRefreshOwnProfileOnMount } from "@/lib/store/use-refresh-own-profile-on-mount";
 import {
   backendLoadUserProfile,
   backendSendPhoneOtp,
@@ -70,6 +71,8 @@ export function useVerifyIdentity() {
   const [error, setError] = useState("");
   useFeedbackToast("", error);
   const [submitted, setSubmitted] = useState(false);
+  /** Hold tier cards until mount refresh settles — avoids wrong first paint. */
+  const [profileReady, setProfileReady] = useState(false);
 
   const phoneOk = isPhoneVerified(userProfile);
   const tier2Ok = isIdentityVerified(userProfile);
@@ -85,19 +88,16 @@ export function useVerifyIdentity() {
     }
   }, [isAuthenticated, router]);
 
-  // Login can leave a thin session profile; hydrate once so tier cards match
-  // the server without needing a full page refresh.
   useEffect(() => {
-    if (!isAuthenticated || !backendUserId) return;
-    let cancelled = false;
-    void (async () => {
-      await refreshOwnProfile();
-      if (cancelled) return;
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [isAuthenticated, backendUserId, refreshOwnProfile]);
+    setProfileReady(false);
+  }, [backendUserId]);
+
+  useRefreshOwnProfileOnMount(
+    isAuthenticated,
+    backendUserId,
+    refreshOwnProfile,
+    () => setProfileReady(true),
+  );
 
   useEffect(() => {
     setSubmitted(pending || tier2Ok);
@@ -333,6 +333,7 @@ export function useVerifyIdentity() {
     busy,
     error,
     submitted,
+    profileReady,
     phoneOk,
     tier2Ok,
     daysLeft,
