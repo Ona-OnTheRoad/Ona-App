@@ -14,6 +14,7 @@ import { memberSinceLabel } from "@/lib/profile-system";
 import { useApp } from "@/lib/store";
 import { toastError, toastSuccess } from "@/lib/toast";
 import { ContactSecurityCard } from "./contact-security-card";
+import { ProBioRadiusCard } from "./pro-bio-radius-card";
 
 interface ProPersonalInfoCardProps {
   userProfile: UserProfile;
@@ -50,7 +51,8 @@ export function ProPersonalInfoCard({
         toastSuccess(!proLive ? "You are now online" : "You are now offline");
       }
     } catch {
-      const msg = "Could not update Live status. Check your connection and GPS permission.";
+      const msg =
+        "Could not update Live status. Check your connection and GPS permission.";
       setLiveErr(msg);
       toastError(msg);
     } finally {
@@ -203,27 +205,14 @@ export function ProPersonalInfoCard({
         </div>
       </div>
 
-      {/* Bio Card */}
-      <div className="rounded-ona-card border border-ona-border dark:border-[#333E4F] bg-ona-surface dark:bg-transparent p-3.5 px-4 divide-y divide-ona-border dark:divide-[#18181B]">
-        <div className="pb-3.5">
-          <p className="text-[10px] font-bold text-ona-muted uppercase tracking-wider">
-            Bio
-          </p>
-          <p className="mt-1 text-xs font-medium text-ona-ink">
-            {userProfile.bio || "I Love Working on Engine"} 
-          </p>
-        </div>
-
-        {/* Service Radius Card */}
-        <div className="pt-3.5">
-          <p className="text-[10px] font-bold text-ona-muted uppercase tracking-wider">
-            Service Radius
-          </p>
-          <p className="mt-1 text-xs font-medium text-ona-ink">
-            {userProfile.serviceRadiusKm || 5} km coverage
-          </p>
-        </div>
-      </div>
+      {/* Bio & Service Radius Card */}
+      <ProBioRadiusCard
+        userProfile={userProfile}
+        isLight={isLight}
+        accessToken={accessToken}
+        updateUserProfile={updateUserProfile}
+        onError={onError}
+      />
 
       <div className="border border-ona-border dark:border-[#18181B]"></div>
 
@@ -288,7 +277,10 @@ export function ProPersonalInfoCard({
           )}
         </button>
         {liveErr ? (
-          <p role="alert" className="mt-2 text-center text-xs font-medium text-amber-700 dark:text-amber-400">
+          <p
+            role="alert"
+            className="mt-2 text-center text-xs font-medium text-amber-700 dark:text-amber-400"
+          >
             {liveErr}
           </p>
         ) : null}
