@@ -80,7 +80,11 @@ export async function POST(req: Request) {
       return apiFail("Select a bank first.", 400);
     }
 
-    const result = await resolveBankAccount({ accountNumber, bankCode });
+    const result = await resolveBankAccount({
+      accountNumber,
+      bankCode,
+      requestId: req.headers.get("x-request-id"),
+    });
     if (result.status === "unavailable") {
       return apiFail(
         result.message,
