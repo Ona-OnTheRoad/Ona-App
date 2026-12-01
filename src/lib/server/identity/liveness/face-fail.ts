@@ -4,13 +4,22 @@ import { isSuccessBody } from "@/lib/server/prembly-core";
 /** Safe class for Care/UI — never holds NIN, image, or raw provider dumps. */
 export type FaceFailReason =
   | "match_failed"
+  | "no_usable_face"
   | "capture_quality"
   | "low_confidence"
   | "provider_reject"
   | "nin_not_found"
   | "nin_required"
   | "not_configured"
+  | "provider_unavailable"
   | "network";
+
+/**
+ * A "mismatch" at or below this confidence (0-100) means the engine found no
+ * usable face to compare, not a different person: two real faces still score
+ * something. Treated as a capture problem with a guided retake.
+ */
+export const NO_USABLE_FACE_MAX_CONFIDENCE = 5;
 
 /** Prembly may nest face_data under data or data.nin_data. */
 export function readFaceData(
@@ -114,6 +123,15 @@ export function classifyFaceFailure(input: {
   const face = readFaceData(json);
   const text = providerText(json);
 
+  // The response code decides first (Prembly docs): 00 matched, 01 a real
+  // mismatch (or, with no face_data, a NIN "record not found"), anything else
+  // ("02" source unavailable, "03"/"04" wallet, "99" server error...) means
+  // nothing was judged. Prembly's dashboard still labels a 02 "Face mismatch".
+  const code = faceResponseCode(json);
+  if (code != null && !isFaceOkCode(code) && !isFaceMismatchCode(code)) {
+    return "provider_unavailable";
+  }
+
   if (
     httpStatus === 400 ||
     httpStatus === 422 ||
@@ -125,8 +143,16 @@ export function classifyFaceFailure(input: {
   }
 
   if (
+    face &&
+    confidence != null &&
+    confidence <= NO_USABLE_FACE_MAX_CONFIDENCE
+  ) {
+    return "no_usable_face";
+  }
+
+  if (
     face?.status === false ||
-    face?.response_code === "01" ||
+    (face?.response_code != null && !isFaceOkCode(face.response_code)) ||
     /\b(no match|does not match|face mismatch|not a match|face match failed)\b/.test(
       text,
     )
@@ -157,11 +183,53 @@ export function classifyFaceFailure(input: {
   return "provider_reject";
 }
 
+/** Response code values that mean the face was matched. */
+export function isFaceOkCode(code: unknown): boolean {
+  const c = String(code);
+  return c === "00" || c === "0";
+}
+
+/** "01": a real "face does not match" when face_data is present. */
+export function isFaceMismatchCode(code: unknown): boolean {
+  const c = String(code);
+  return c === "01" || c === "1";
+}
+
+/**
+ * The code that answers the face question: face_data.response_code when
+ * Prembly sent one, else the top-level response_code. Null when neither.
+ */
+export function faceResponseCode(json: Record<string, unknown>): string | null {
+  const face = readFaceData(json);
+  for (const v of [face?.response_code, json.response_code, json.responseCode]) {
+    if ((typeof v === "string" && v.trim()) || typeof v === "number") return String(v).trim();
+  }
+  return null;
+}
+
+/** Prembly's verification reference, for reporting outages to Prembly. */
+export function readReference(json: Record<string, unknown>): string | null {
+  const verification = json.verification as Record<string, unknown> | undefined;
+  const data = json.data as Record<string, unknown> | undefined;
+  for (const v of [verification?.reference, json.reference, data?.reference, json.request_id]) {
+    if (typeof v === "string" && /^[A-Za-z0-9._:-]{1,80}$/.test(v)) return v;
+  }
+  return null;
+}
+
+/** The verification service is down: not the user's fault, not an attempt. */
+export const FACE_SERVICE_UNAVAILABLE_MESSAGE =
+  "Face verification is temporarily unavailable. Please try again in a few minutes. This did not count as an attempt.";
+
 /** User-facing copy for a classified provider rejection (422 path). */
 export function userMessageForFaceFail(reason: FaceFailReason): string {
   switch (reason) {
     case "match_failed":
-      return "Your face did not match the NIN photo on file. Confirm your NIN details and try again.";
+      return "Your photo did not match the NIN photo on file. Hold the phone at eye level, look straight at the camera lens with your eyes open, and try again. If it keeps failing, our Care team will review it.";
+    case "no_usable_face":
+      return "We couldn't get a clear view of your face. Hold the phone at eye level, look straight at the camera lens (not the screen) with your eyes open, and try again.";
+    case "provider_unavailable":
+      return FACE_SERVICE_UNAVAILABLE_MESSAGE;
     case "low_confidence":
       return "We could not confirm a clear match. Hold still, face the camera squarely, and try again.";
     case "capture_quality":

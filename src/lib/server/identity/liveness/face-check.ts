@@ -24,10 +24,13 @@ import {
 } from "@/lib/server/prembly-core";
 import {
   classifyFaceFailure,
+  faceResponseCode,
   failMessage,
+  isFaceOkCode,
   providerMessageFor,
   readConfidence,
   readFaceData,
+  readReference,
   type FaceFailReason,
 } from "./face-fail";
 
@@ -50,6 +53,8 @@ export type FaceCheckResult =
       checkMode: FaceCheckMode;
       reference: string;
       confidence: number | null;
+      /** Raw face response code (face_data, else top level); null if none. */
+      providerCode: string | null;
     }
   | {
       ok: false;
@@ -64,6 +69,10 @@ export type FaceCheckResult =
       httpStatus: number | null;
       /** Sanitized provider text (see sanitizeProviderText); never the NIN or image. */
       providerMessage: string | null;
+      /** Raw face response code (face_data, else top level); null if none. */
+      providerCode: string | null;
+      /** Prembly's verification reference, to report outages; null if none. */
+      reference: string | null;
     };
 
 const DEFAULT_PATHS: Record<FaceCheckMode, string> = {
@@ -87,7 +96,11 @@ function minConfidence(): number {
 export function isFacePass(json: Record<string, unknown>): boolean {
   if (!isSuccessBody(json)) return false;
   const face = readFaceData(json);
-  if (face && (face.status === false || face.response_code === "01")) {
+  if (
+    face &&
+    (face.status === false ||
+      (face.response_code != null && !isFaceOkCode(face.response_code)))
+  ) {
     return false;
   }
   const confidence = readConfidence(json);
@@ -97,6 +110,7 @@ export function isFacePass(json: Record<string, unknown>): boolean {
 /** The provider could not answer, as opposed to answering "no". */
 export function isFaceCheckOutage(result: FaceCheckResult): boolean {
   if (result.ok) return false;
+  if (result.reason === "provider_unavailable") return true;
   return isProviderOutage({ ...result, ok: false });
 }
 
@@ -104,10 +118,10 @@ function failResult(
   checkMode: FaceCheckMode,
   partial: Omit<
     Extract<FaceCheckResult, { ok: false }>,
-    "ok" | "checkMode"
-  >,
+    "ok" | "checkMode" | "providerCode" | "reference"
+  > & { providerCode?: string | null; reference?: string | null },
 ): FaceCheckResult {
-  return { ok: false, checkMode, ...partial };
+  return { ok: false, checkMode, providerCode: null, reference: null, ...partial };
 }
 
 /** `imageBase64` is the bare base64 body (no data: prefix). */
@@ -151,6 +165,7 @@ export async function verifyFaceWithPrembly(input: {
       checkMode,
       reference: `local-face-${Date.now()}`,
       confidence: null,
+      providerCode: null,
     };
   }
 
@@ -186,16 +201,18 @@ export async function verifyFaceWithPrembly(input: {
         confidence,
         httpStatus: res.status,
         providerMessage: providerMessageFor(json),
+        providerCode: faceResponseCode(json),
+        reference: readReference(json),
       });
     }
-    const verification = json.verification as Record<string, unknown> | undefined;
     return {
       ok: true,
       provider: "prembly",
       mode: "live",
       checkMode,
-      reference: String(verification?.reference ?? json.reference ?? ""),
+      reference: readReference(json) ?? "",
       confidence,
+      providerCode: faceResponseCode(json),
     };
   } catch {
     return failResult(checkMode, {

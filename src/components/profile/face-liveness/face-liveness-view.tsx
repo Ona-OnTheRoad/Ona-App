@@ -1,7 +1,7 @@
 import type { RefObject } from "react";
 import { Check, Loader2, RefreshCw, ScanFace, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SESSION_LEN } from "./constants";
+import { CAPTURE_TIPS, SESSION_LEN } from "./constants";
 import type { LivenessPhase } from "./types";
 
 type Props = {
@@ -20,6 +20,12 @@ type Props = {
   /** The NIN must be fixed first: replace "Try again" with a Tier 2 action. */
   ninIssue?: boolean;
   onFixNin?: () => void;
+  /** Tier 3: show the photo tips (gaze, eye level, light, uncovered brows). */
+  showTips?: boolean;
+  /** Lighting tip during the photo step. */
+  hint?: string | null;
+  /** Too many failed matches: Care reviews, so no "Try again". */
+  manualReview?: boolean;
 };
 
 export function FaceLivenessView({
@@ -37,6 +43,9 @@ export function FaceLivenessView({
   onClose,
   ninIssue = false,
   onFixNin,
+  showTips = false,
+  hint = null,
+  manualReview = false,
 }: Props) {
   const ink = isLight ? "text-slate-900" : "text-white";
   const muted = isLight ? "text-slate-600" : "text-white/60";
@@ -44,51 +53,7 @@ export function FaceLivenessView({
 
   return (
     <div className={cn("flex flex-col gap-3 rounded-md p-3", panel)}>
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ScanFace className="h-5 w-5 text-[#FF6B35]" />
-          <div>
-            <p className={cn("text-[14px] font-bold", ink)}>Face liveness</p>
-            <p className={cn("text-[11px] font-medium", muted)}>
-              {phase === "success"
-                ? "Verified"
-                : phase === "verifying"
-                  ? "Verifying"
-                  : phase === "locked"
-                  ? "Temporarily locked"
-                  : `Step ${Math.min(step + 1, SESSION_LEN)} of ${SESSION_LEN}`}
-            </p>
-          </div>
-        </div>
-        {phase === "run" || phase === "boot" ? (
-          <button
-            type="button"
-            onClick={onClose}
-            className={cn(
-              "flex h-8 w-8 items-center justify-center rounded-md border-0",
-              isLight ? "bg-black/10" : "bg-white/10",
-            )}
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        ) : null}
-      </div>
-
-      {/* Progress */}
-      <div
-        className={cn(
-          "h-1 w-full overflow-hidden rounded-full",
-          isLight ? "bg-black/10" : "bg-white/15",
-        )}
-      >
-        <div
-          className="h-full rounded-full bg-[#FF6B35] transition-[width] duration-300 ease-out"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      {/* Camera */}
+      {/* Camera first: near the front lens, so eyes stay up. */}
       <div
         className={cn(
           "relative mx-auto aspect-[3/4] w-full max-w-[260px] overflow-hidden rounded-md bg-black",
@@ -137,6 +102,52 @@ export function FaceLivenessView({
         )}
       </div>
 
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <ScanFace className="h-5 w-5 text-[#FF6B35]" />
+          <div>
+            <p className={cn("text-[14px] font-bold", ink)}>Face liveness</p>
+            <p className={cn("text-[11px] font-medium", muted)}>
+              {phase === "success"
+                ? "Verified"
+                : phase === "verifying"
+                  ? "Verifying"
+                  : phase === "capture"
+                  ? "Final photo"
+                  : phase === "locked"
+                  ? "Temporarily locked"
+                  : `Step ${Math.min(step + 1, SESSION_LEN)} of ${SESSION_LEN}`}
+            </p>
+          </div>
+        </div>
+        {phase === "run" || phase === "boot" || phase === "capture" ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className={cn(
+              "flex h-8 w-8 items-center justify-center rounded-md border-0",
+              isLight ? "bg-black/10" : "bg-white/10",
+            )}
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        ) : null}
+      </div>
+
+      {/* Progress */}
+      <div
+        className={cn(
+          "h-1 w-full overflow-hidden rounded-full",
+          isLight ? "bg-black/10" : "bg-white/15",
+        )}
+      >
+        <div
+          className="h-full rounded-full bg-[#FF6B35] transition-[width] duration-300 ease-out"
+          style={{ width: `${progress}%` }}
+        />
+      </div>
+
       {/* Instruction */}
       <p
         className={cn(
@@ -146,6 +157,25 @@ export function FaceLivenessView({
       >
         {err || feedback}
       </p>
+
+      {phase === "capture" && hint && !err && (
+        <p className={cn("text-center text-[11px] font-medium", muted)}>
+          {hint}
+        </p>
+      )}
+
+      {showTips && (phase === "boot" || phase === "capture") && (
+        <ul
+          className={cn(
+            "list-disc space-y-0.5 pl-5 text-[11px] font-medium",
+            muted,
+          )}
+        >
+          {CAPTURE_TIPS.map((t) => (
+            <li key={t}>{t}</li>
+          ))}
+        </ul>
+      )}
 
       {phase === "run" && (
         <p className={cn("text-center text-[10px] font-medium", muted)}>
@@ -183,7 +213,7 @@ export function FaceLivenessView({
             Check NIN
           </button>
         )}
-        {phase === "fail" && !(ninIssue && onFixNin) && (
+        {phase === "fail" && !(ninIssue && onFixNin) && !manualReview && (
           <button
             type="button"
             onClick={onRetry}

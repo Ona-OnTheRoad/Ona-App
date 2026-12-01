@@ -29,6 +29,7 @@ export type SubmitResult =
    * `retryAfterSec`: the server's attempt budget is spent (429 Retry-After).
    * `ninIssue`: the NIN on file is missing or unconfirmed; a retry cannot
    * pass until it is fixed in Tier 2 (never counts as a face attempt).
+   * `manualReview`: too many failed matches; Care reviews, no retry offered.
    */
   | {
       ok: false;
@@ -36,6 +37,7 @@ export type SubmitResult =
       countsAsFail: boolean;
       retryAfterSec?: number;
       ninIssue?: boolean;
+      manualReview?: boolean;
     };
 
 /** Server error codes that mean "fix your NIN", not "try your face again". */
@@ -74,6 +76,7 @@ export async function submitLivenessSelfie(body: {
         "Face verification did not complete. Please try again.",
       countsAsFail: json.error?.code === "liveness_failed",
       ninIssue: NIN_ISSUE_CODES.has(json.error?.code ?? ""),
+      manualReview: json.error?.code === "liveness_manual_review",
     };
   } catch {
     return {

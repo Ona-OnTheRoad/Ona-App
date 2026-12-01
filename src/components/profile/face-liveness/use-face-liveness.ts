@@ -7,7 +7,8 @@ import {
   recordLivenessFail,
 } from "@/lib/liveness/lockout";
 import { livenessLog } from "@/lib/liveness/logger";
-import { SESSION_LEN } from "./constants";
+import { CAPTURE_PROMPT, SESSION_LEN } from "./constants";
+import { useCaptureStep } from "./use-capture-step";
 import { createDetectionTick } from "./detection-tick";
 import { pickChallenges, type TimedSample } from "./helpers";
 import type {
@@ -19,7 +20,7 @@ import type {
 import { retryLivenessSession } from "./retry-session";
 import { useLivenessBoot } from "./use-liveness-boot";
 import { useLockCountdown } from "./use-lock-countdown";
-import { captureSelfie, submitLivenessSelfie } from "./submit-selfie";
+import { verifySelfie } from "./verify-selfie";
 
 type Params = {
   onPassed: () => void;
@@ -71,6 +72,9 @@ export function useFaceLiveness({
   const [fails, setFails] = useState(0);
   /** The last server reply was a NIN problem: offer Tier 2, not a retry. */
   const [ninIssue, setNinIssue] = useState(false);
+  /** Too many failed matches: Care reviews, so the view offers no retry. */
+  const [manualReview, setManualReview] = useState(false);
+  const [hint, setHint] = useState<string | null>(null); // lighting tip only
   // Live lock countdown; when it ends, offer "Try again".
   const { lockMs, setLockMs, lockLabel: lockMinutes } = useLockCountdown(
     phase,
@@ -179,50 +183,46 @@ export function useFaceLiveness({
     }, 1400);
   }, [onPassed, stopCamera, userKey]);
 
+  /** Challenge result kept for the server audit once the photo is taken. */
+  const sessionInfoRef = useRef({ challenges: [] as string[], durationMs: 0 });
+
   const succeed = useCallback(() => {
     runningRef.current = false;
-    const challenges = challengesRef.current.map((c) => c.id);
+    const ids = challengesRef.current.map((c) => c.id);
     const durationMs = Math.round(performance.now() - sessionStartedRef.current);
-    livenessLog("info", "session_pass", { challenges, durationMs, serverVerify });
+    livenessLog("info", "session_pass", { challenges: ids, durationMs, serverVerify });
     // Local-only gate (e.g. name change): the challenge alone is enough.
     if (!serverVerify) return pass();
-    const selfie = captureSelfie(videoRef.current);
-    if (!userId || !selfie) {
+    // Tier 3: never send a frame from a movement challenge. A separate step
+    // waits for a level head, open eyes and a gaze at the lens.
+    sessionInfoRef.current = { challenges: ids, durationMs };
+    setFeedback(CAPTURE_PROMPT);
+    setProgress(95);
+    setPhase("capture");
+  }, [pass, serverVerify]);
+
+  // Final photo step (Tier 3)
+  useCaptureStep({
+    active: ready && modelReady && phase === "capture",
+    videoRef,
+    landmarkerRef,
+    rafRef,
+    runningRef,
+    setFeedback,
+    setHint,
+    onCaptured: (selfie) =>
+      verifySelfie(selfie, {
+        userId, pass, failSession, stopCamera, setPhase, setErr,
+        setFeedback, setLockMs, setNinIssue, setManualReview,
+        ...sessionInfoRef.current,
+      }),
+    // A capture timeout is not a spoof signal: no local lockout, no server call.
+    onTimeout: (message) => {
+      setHint(null);
       setPhase("fail");
-      setErr(
-        userId
-          ? "Could not capture a photo. Try again in good light."
-          : "Sign in again to verify your face.",
-      );
-      return;
-    }
-    // Tier 3: only the server's provider verdict counts.
-    setPhase("verifying");
-    setFeedback("Checking your photo…");
-    void submitLivenessSelfie({ userId, selfie, challenges, durationMs }).then(
-      (r) => {
-        if (r.ok) return pass();
-        livenessLog("warn", "server_reject", { countsAsFail: r.countsAsFail });
-        if (r.retryAfterSec) {
-          // Server attempt budget spent: show a live countdown, like the local lock.
-          stopCamera();
-          setLockMs(r.retryAfterSec * 1000);
-          setPhase("locked");
-          return;
-        }
-        if (r.ninIssue) {
-          stopCamera();
-          setNinIssue(true);
-          setPhase("fail");
-          setErr(r.message);
-          return;
-        }
-        if (r.countsAsFail) return failSession(r.message);
-        setPhase("fail");
-        setErr(r.message);
-      },
-    );
-  }, [failSession, pass, serverVerify, setLockMs, stopCamera, userId]);
+      setErr(message);
+    },
+  });
 
   // Detection loop
   useEffect(() => {
@@ -261,20 +261,11 @@ export function useFaceLiveness({
 
   const onRetry = () => {
     setNinIssue(false);
+    setHint(null);
     return retryLivenessSession({
-      phase,
-      userKey,
-      videoRef,
-      streamRef,
-      landmarkerRef,
-      runningRef,
-      resetSession,
-      setPhase,
-      setLockMs,
-      setErr,
-      setFeedback,
-      setReady,
-      setModelReady,
+      phase, userKey, videoRef, streamRef, landmarkerRef, runningRef,
+      resetSession, setPhase, setLockMs, setErr, setFeedback,
+      setReady, setModelReady,
     });
   };
 
@@ -300,6 +291,8 @@ export function useFaceLiveness({
     onRetry,
     cancelAndClose,
     ninIssue,
+    manualReview,
+    hint,
     // retained for parity with the original state set
     challenges,
     fails,

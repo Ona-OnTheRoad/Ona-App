@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "id": "selfie-capture-quality",
+  "title": "Tier 3 selfie: capture a frontal, eyes-open, level-head photo and handle failed matches",
+  "plan": "docs/review-guides/selfie-capture-quality.md",
+  "reviewedCommit": null,
+  "requirements": [
+    {
+      "id": "R0",
+      "stage": "code",
+      "expectation": "Task 0: the face result branches on the face response code (face_data.response_code, else top level). 00 passes. 01 is a real mismatch (match_failed, or no_usable_face at confidence ≤ 5), which gets a guided retake and counts toward manual review. 02 and any other code is provider_unavailable: 503 liveness_unavailable with try-later copy, the attempt budget refunded, and no count toward the local lockout or manual review. Every check logs and audits the raw code and Prembly's reference.",
+      "verification": "face-retake.test.ts (the production payload with face 02, 'Face mismatch', 0.00 is an outage; top-level 02/03/04/99 are outages; face 01 at 42 and at 0; 00 passes with code and reference; top-level 01 stays nin_not_found). manual-review.test.ts (an outage returns 503 four times with no count or flag, refund called for user and IP, Retry-After 120; a mismatch is not refunded; log lines and audit carry providerCode and reference and no NIN). rate-limit-refund.test.ts.",
+      "status": "pass",
+      "evidence": [
+        "code (2026-12-01, uncommitted, fix/selfie-capture-quality): the tests above pass. Client: a 503 is not countsAsFail (submit-selfie.ts), so the local lockout is untouched. Hosted: not yet seen against a live Prembly 02."
+      ]
+    },
+    {
+      "id": "R1",
+      "stage": "code",
+      "expectation": "For Tier 3 (serverVerify) the selfie is never taken during or straight after a movement challenge. After the challenges a separate capture step runs, and the photo is taken only from a frame where every quality check passed, after an unbroken pass streak of CAPTURE_STABLE_MS.",
+      "verification": "capture-step tests: a streak shorter than CAPTURE_STABLE_MS does not capture; a failing frame resets the streak; a full streak captures once. use-face-liveness: succeed() moves to phase 'capture' when serverVerify, and calls pass() directly otherwise.",
+      "status": "pass",
+      "evidence": [
+        "code: use-face-liveness.ts succeed() calls pass() when !serverVerify, else stores the challenge info and sets phase 'capture'; no frame is grabbed there. use-capture-step.ts runs createCaptureTick only in 'capture'. capture-step.test.ts: 'captures only after an unbroken pass streak…' and 'a failing frame resets the streak…'."
+      ]
+    },
+    {
+      "id": "R2",
+      "stage": "code",
+      "expectation": "Quality checks, each with its own message: exactly one face; head pitch, yaw and roll within limits; eyes open (eyeBlink scores and eye aspect ratio); gaze forward (eyeLook* blendshapes, plus iris landmarks when present); face box inside the frame; face not too dark. A dim or backlit face gives a hint and does not block.",
+      "verification": "capture-quality tests with synthetic landmarks, blendshapes and matrices: each failure gives its own code and message; a clean frontal frame passes; a pitched-down head fails pose; half-lowered lids fail eyes; eyeLookDown fails gaze; two faces fail; brightness under the block limit fails and a dim face only hints.",
+      "status": "pass",
+      "evidence": [
+        "code: capture-quality.ts evaluateFrame. capture-quality.test.ts 'Tier 3 pre-capture quality gate': frontal pass; no_face and multiple_faces; out_of_frame; head_pose for ±20° pitch, 18° roll and a missing matrix (6°/4° passes); eyes_closed from blink scores and from EAR; gaze from eyeLookDown, from iris offset and sideways; iris skipped without 478 points; too_dark blocks while dim and backlit only hint; regionLuma averages. numFaces is 2 in use-liveness-boot.ts and retry-session.ts. Thresholds not device-tuned (H1)."
+      ]
+    },
+    {
+      "id": "R3",
+      "stage": "code",
+      "expectation": "If the capture step does not pass within CAPTURE_TIMEOUT_MS, it stops with the message of the check that failed most often. It does not count toward the local lockout, and nothing is sent to the server.",
+      "verification": "capture-step tests: a timeout returns the dominant failure. Code review: the timeout path does not call recordLivenessFail or submitLivenessSelfie.",
+      "status": "pass",
+      "evidence": [
+        "code: capture-step.test.ts 'times out naming the check that failed most' and 'times out when passes never hold long enough'. In use-face-liveness.ts the onTimeout path only sets the hint, phase and error: no recordLivenessFail, no verifySelfie."
+      ]
+    },
+    {
+      "id": "R4",
+      "stage": "code",
+      "expectation": "UI: the camera preview is at the top of the liveness card. Tier 3 shows the tips (look at the lens, not the screen; phone at eye level; face a light source; keep brows and eyes uncovered, headwraps and hijabs are fine) while booting and during capture. The capture step shows the live failing-check message. Styles and colours are unchanged.",
+      "verification": "Code review of face-liveness-view.tsx against docs/UI.md (no restyle). Typecheck and lint.",
+      "status": "pass",
+      "evidence": [
+        "code (review only, no device render yet): face-liveness-view.tsx moves the camera block above the header and progress with the same classes. CAPTURE_TIPS show in boot and capture when showTips (serverVerify). The live message uses the existing err||feedback line; the lighting hint is a muted line; manualReview hides Try again. No colour or style tokens changed. Visual check pending in H1."
+      ]
+    },
+    {
+      "id": "R5",
+      "stage": "code",
+      "expectation": "Superseded in part by R0: response-code branching replaces the earlier '02 only without face_data' rule. Remaining: a face 01 with confidence ≤ 5 becomes no_usable_face, with guided-retake copy that does not blame the NIN; a face code other than 00 never passes.",
+      "verification": "face-check.test.ts: a '02' body gives provider_unavailable and is treated as an outage; Face mismatch at 0.00 gives no_usable_face; face_data code '02' with no confidence fails. route.test.ts: 503 for '02'; 422 liveness_failed with retake copy for no_usable_face.",
+      "status": "pass",
+      "evidence": [
+        "code: face-retake.test.ts 'face 01 is a real mismatch; at a near-zero score it is a guided retake', 'any face code other than 00 never passes' and the copy test."
+      ]
+    },
+    {
+      "id": "R6",
+      "stage": "code",
+      "expectation": "Manual review: face failures (match_failed, low_confidence, capture_quality, no_usable_face) increase liveness_meta.faceFailures. On reaching LIVENESS_MANUAL_REVIEW_AFTER (default 3, valid range 1-20), liveness_meta.manualReview = { status: 'pending', since, failures } is set and the route returns 422 liveness_manual_review. While it is pending, every later call returns the same error before the attempt budget and before Prembly. NIN, outage and configuration failures do not count. A pass resets the counter. Existing liveness_meta fields are kept.",
+      "verification": "New route test file: three no_usable_face failures flag pending, and the fourth call does not call Prembly or the rate limiter; a provider_reject failure does not count; the env value changes N; a pass clears it. The client shows the review message with no Try again button.",
+      "status": "pass",
+      "evidence": [
+        "code: manual-review.ts plus route.ts. manual-review.test.ts: third no_usable_face gives liveness_manual_review, the meta flag and a pro.liveness.manual_review audit row; once pending, neither Prembly nor the rate limiter is called; provider_reject, nin_not_found, provider_unavailable and network do not count; LIVENESS_MANUAL_REVIEW_AFTER=1 flags on the first failure; legacy source is kept and a pass resets the count. liveness_meta is read separately, so a missing column skips counting. Client: submit-selfie.ts manualReview, verify-selfie.ts stops the camera, the view hides Try again."
+      ]
+    },
+    {
+      "id": "R7",
+      "stage": "code",
+      "expectation": "Verification display: a Pro's 'NIN + BVN + Face' step is done only when ninVerified, bvnVerified and faceLivenessVerified are all true. Tier 2 approval alone no longer completes it. For customers the step is labelled 'NIN + BVN', and its done rule is unchanged.",
+      "verification": "Unit test on the shared helper in profile-system: a Pro with T2 approved and no face check is not done; a customer with identityVerifiedAt is done; the labels differ by account type.",
+      "status": "pass",
+      "evidence": [
+        "code: new src/lib/verification-step.ts identityStepDone/identityStepLabel, used by resolveVerificationTier and TierProgress. identity-step.test.ts: a Pro with T2 approved and no face match is not done (tier 1); a Pro with a face match is done; a customer with identityVerifiedAt is done under 'NIN + BVN'; NIN and BVN are still required."
+      ]
+    },
+    {
+      "id": "R8",
+      "stage": "code",
+      "expectation": "No regressions: the existing liveness, face-check, head-pose and submit-selfie tests pass; typecheck and lint are clean; no touched file exceeds 300 lines; no protected file is touched.",
+      "verification": "npm test (targeted, then full), tsc, eslint, wc -l, git diff --stat.",
+      "status": "pass",
+      "evidence": [
+        "code (2026-12-01, uncommitted, fix/selfie-capture-quality): full suite 3560 pass, 1 fail (login route characterization select list, which also fails on the clean tree after PR #162), and 6 pglite files that cannot load locally (@electric-sql/pglite not installed). tsc clean apart from those pglite errors. eslint clean on every changed and new file. use-face-liveness.ts is 300 lines, profile-system.ts 303 (was 308). No RULES §10 file touched."
+      ]
+    },
+    {
+      "id": "H1",
+      "stage": "external",
+      "expectation": "Phone test on dev: looking down at the screen, half-closed eyes, a forward head tilt and a second face each block capture with the right message. Looking at the lens with a level head captures within a few seconds. A headwrap that leaves the brows visible is not blocked.",
+      "verification": "Owner phone test (Android and iOS if possible); record outcomes and any threshold changes.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H2",
+      "stage": "external",
+      "expectation": "A live Prembly nin_w_face pass with the new capture on dev, with a confidence recorded in liveness_meta.",
+      "verification": "Phone test plus a pro.liveness.passed audit row.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "id": "H3",
+      "stage": "external",
+      "expectation": "During a Prembly 02 on dev or production, the Pro sees the try-later message, is not locked out after repeated tries, and the log line shows providerCode 02 with a reference that can be sent to Prembly.",
+      "verification": "Vercel logs for liveness.provider_failed with providerCode 02, plus a Pro-side observation.",
+      "status": "pending",
+      "evidence": []
+    }
+  ],
+  "remainingWork": {
+    "code": [
+      "Independent review of this change.",
+      "Care screen to show liveness_meta.manualReview, the stored selfie and failure history, and to clear or approve it (owner chose flag-only for now).",
+      "Tune the capture thresholds in constants.ts from the H1 device results.",
+      "Optional: alert on repeated providerCode 02 (not built)."
+    ],
+    "external": [
+      "Send the logged 02 references (liveness.provider_failed, providerCode 02) and the two incident reports to Prembly; ask why their dashboard shows 'Face mismatch' for 02.",
+      "H1 phone test on dev.",
+      "H2 live Prembly pass.",
+      "Decide LIVENESS_MANUAL_REVIEW_AFTER per environment (default 3) and tell Care how to find and clear pending flags until the screen exists."
+    ]
+  }
+}

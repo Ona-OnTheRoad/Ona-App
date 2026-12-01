@@ -30,6 +30,7 @@ export type FaceLandmarkerInstance = {
 export type LivenessPhase =
   | "boot"
   | "run"
+  | "capture"
   | "verifying"
   | "success"
   | "locked"

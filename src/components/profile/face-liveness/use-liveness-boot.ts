@@ -1,7 +1,12 @@
 import { useEffect, type RefObject } from "react";
 import { formatRemaining, getLivenessLock } from "@/lib/liveness/lockout";
 import { livenessLog } from "@/lib/liveness/logger";
-import { CAMERA_VIDEO_CONSTRAINTS, MODEL_URL, WASM_CDN } from "./constants";
+import {
+  CAMERA_VIDEO_CONSTRAINTS,
+  LANDMARKER_NUM_FACES,
+  MODEL_URL,
+  WASM_CDN,
+} from "./constants";
 import type { FaceLandmarkerInstance, LivenessPhase } from "./types";
 
 type BootDeps = {
@@ -112,7 +117,7 @@ export function useLivenessBoot({
               delegate: "GPU",
             },
             runningMode: "VIDEO",
-            numFaces: 1,
+            numFaces: LANDMARKER_NUM_FACES,
             outputFaceBlendshapes: true,
             outputFacialTransformationMatrixes: true,
           })) as FaceLandmarkerInstance;
@@ -123,7 +128,7 @@ export function useLivenessBoot({
               delegate: "CPU",
             },
             runningMode: "VIDEO",
-            numFaces: 1,
+            numFaces: LANDMARKER_NUM_FACES,
             outputFaceBlendshapes: true,
             outputFacialTransformationMatrixes: true,
           })) as FaceLandmarkerInstance;
