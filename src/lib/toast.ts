@@ -8,8 +8,23 @@ import { toast } from "sonner";
  * Messages are de-duplicated by text so a repeated failure replaces itself
  * instead of stacking.
  */
-export const toastError = (message: string) =>
-  toast.error(message, { id: `error:${message}`, duration: 6000 });
+const toToastText = (message: unknown, fallback: string): string => {
+  if (typeof message === "string" && message.trim()) return message;
+  if (
+    message &&
+    typeof message === "object" &&
+    "message" in message &&
+    typeof (message as { message?: unknown }).message === "string"
+  ) {
+    return (message as { message: string }).message;
+  }
+  return fallback;
+};
+
+export const toastError = (message: string | { message?: string }) => {
+  const text = toToastText(message, "Action failed");
+  return toast.error(text, { id: `error:${text}`, duration: 6000 });
+};
 
 export const toastSuccess = (message: string) =>
   toast.success(message, { id: `success:${message}`, duration: 4000 });

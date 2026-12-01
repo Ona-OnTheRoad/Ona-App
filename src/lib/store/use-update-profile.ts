@@ -25,11 +25,14 @@ export function useUpdateProfile(
 
   const updateUserProfile = useCallback(
     (
-      patch: Partial<UserProfile> & { vehiclesServedChange?: boolean },
+      patch: Partial<UserProfile> & {
+        vehiclesServedChange?: boolean;
+        skipRemote?: boolean;
+      },
     ): string | null => {
       if (!userProfile) return "Sign in to edit your profile.";
 
-      const { vehiclesServedChange, ...fields } = patch;
+      const { vehiclesServedChange, skipRemote, ...fields } = patch;
 
       if (vehiclesServedChange) {
         const lock = getVehiclesServedLock(userProfile.vehiclesServedUpdatedAt);
@@ -99,7 +102,7 @@ export function useUpdateProfile(
       if (next.fullName) setDisplayName(next.fullName);
 
       // Sync new frontend fields to Supabase when online
-      if (isAppBackendOnline()) {
+      if (isAppBackendOnline() && !skipRemote) {
         void (async () => {
           try {
             const sb = (
@@ -117,8 +120,14 @@ export function useUpdateProfile(
               ...(pwdChanged ? { password: next.password } : {}),
               fullName: isPro ? undefined : next.fullName,
               phone: next.phone,
-              gender: next.gender,
-              dateOfBirth: next.dateOfBirth,
+              gender:
+                fields.gender !== undefined
+                  ? next.gender || undefined
+                  : undefined,
+              dateOfBirth:
+                fields.dateOfBirth !== undefined
+                  ? next.dateOfBirth || undefined
+                  : undefined,
               city: next.city,
               area: next.area,
               avatarUrl: next.avatarUrl,
@@ -143,7 +152,10 @@ export function useUpdateProfile(
               // Pros: only primary signup skill (server also enforces)
               services: isPro ? next.services?.slice(0, 1) : next.services,
               labourPrices: next.servicePrices,
-              pricingCurrency: next.pricingCurrency,
+              pricingCurrency:
+                fields.pricingCurrency !== undefined
+                  ? next.pricingCurrency || undefined
+                  : undefined,
               vehicleMake: next.vehicleMake,
               vehicleModel: next.vehicleModel,
               vehicleYear: next.vehicleYear,
@@ -152,7 +164,11 @@ export function useUpdateProfile(
               vehicleCommonIssues: next.vehicleCommonIssues,
               vehicles: next.vehicles,
               emergencyContact: next.emergencyContact ?? null,
-              guarantor: next.guarantor,
+              // Only send guarantor when the caller is updating it; otherwise a
+              // legacy/partial guarantor (e.g. empty relationship) would fail
+              // guarantorInputSchema and block unrelated saves like bank details.
+              guarantor:
+                fields.guarantor !== undefined ? next.guarantor : undefined,
               savedLocations: next.savedLocations,
               bankName: next.bankName,
               bankAccountName: next.bankAccountName,

@@ -9,6 +9,7 @@ import type { JobRecord } from "@/lib/jobs/types";
 import { JobCompleteBody } from "./job-complete-body";
 import { ReleasedFooter } from "./released-footer";
 import { ReviewForm } from "./review-form";
+import { REVIEW_MIN } from "./constants";
 import { createSubmitReview } from "./submit-review";
 import type { JobFlowCtx } from "./use-job-flow-controller";
 
@@ -76,6 +77,7 @@ export function renderReleasedStage(
           viewer={viewer}
           busy={busy}
           rating={rating}
+          reviewValid={reviewText.trim().length >= REVIEW_MIN}
           showReviewForm={showReviewForm}
           showJobComplete={showJobComplete}
           canDisputeClosed={canDisputeClosed}

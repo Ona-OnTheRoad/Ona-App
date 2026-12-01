@@ -215,7 +215,7 @@ export async function POST(req: Request) {
         );
         if ("error" in result) return apiFail(result.error, 400);
         if (action === "approve-referral" && rewardAmount) {
-          await createCreditTransaction({
+          const txResult = await createCreditTransaction({
             userId: result.event.referrerUserId,
             transactionType: "earn",
             amount: rewardAmount,
@@ -224,6 +224,7 @@ export async function POST(req: Request) {
             adminId,
             reason: reason || "Referral reward",
           });
+          if ("error" in txResult) return apiFail(txResult.error, 500);
         }
         await logAdminAction({
           adminId,

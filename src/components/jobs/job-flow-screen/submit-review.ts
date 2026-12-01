@@ -1,6 +1,6 @@
 import { apiRateJob } from "@/lib/jobs/client";
 import type { JobRecord } from "@/lib/jobs/types";
-import { REVIEW_MAX } from "./constants";
+import { REVIEW_MAX, REVIEW_MIN } from "./constants";
 import type { JobViewer } from "./types";
 
 interface Deps {
@@ -33,14 +33,18 @@ export function createSubmitReview({
       setErr("Tap a star rating first");
       return;
     }
+    const note = reviewText.trim().slice(0, REVIEW_MAX);
+    if (note.length < REVIEW_MIN) {
+      setErr(`Please write at least ${REVIEW_MIN} characters in your review`);
+      return;
+    }
     setBusy(true);
     setErr(null);
-    const note = reviewText.trim().slice(0, REVIEW_MAX);
     // Save job-level rating (existing)
     const res = await apiRateJob({
       jobId: job.id,
       rating,
-      note: note || undefined,
+      note,
       actor: "motorist",
     });
     if (!res.ok) {

@@ -317,7 +317,7 @@ export async function POST(req: Request) {
     b.plateNumber != null ||
     (hasBankPatch && !isRepairPro)
   ) {
-    await admin.from("motorist_profiles").upsert(
+    const motUpsert = await admin.from("motorist_profiles").upsert(
       {
         user_id: userId,
         ...(b.vehicleMake !== undefined
@@ -363,6 +363,12 @@ export async function POST(req: Request) {
       },
       { onConflict: "user_id" },
     );
+    if (motUpsert?.error) {
+      return apiFail(
+        motUpsert.error.message || "Could not save profile",
+        500,
+      );
+    }
   }
 
   // Pro fields may only be written for someone who already is a Service Pro
@@ -432,7 +438,7 @@ export async function POST(req: Request) {
     if (b.servedCountry) vehicleFocus.servedCountry = b.servedCountry;
     if (b.servedLocation) vehicleFocus.servedLocation = b.servedLocation;
 
-    await admin.from("repair_pro_profiles").upsert(
+    const proUpsert = await admin.from("repair_pro_profiles").upsert(
       {
         user_id: userId,
         ...(b.businessName !== undefined
@@ -481,6 +487,12 @@ export async function POST(req: Request) {
       },
       { onConflict: "user_id" },
     );
+    if (proUpsert?.error) {
+      return apiFail(
+        proUpsert.error.message || "Could not save profile",
+        500,
+      );
+    }
   }
 
   // Unified identity: keep the canonical bank record + the other role's side

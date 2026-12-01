@@ -4,7 +4,7 @@ import { onaEyebrowClass } from "@/components/ui/ona-field";
 import { PRO_SERVICE_LABELS } from "@/lib/services";
 import type { JobRecord } from "@/lib/jobs/types";
 import { cn } from "@/lib/utils";
-import { REVIEW_MAX } from "./constants";
+import { REVIEW_MAX, REVIEW_MIN } from "./constants";
 import { StarRow } from "./star-row";
 
 interface Props {
@@ -28,12 +28,18 @@ export function ReviewForm({
   alreadyLeft,
 }: Props): ReactElement {
   const reviewChars = reviewText.length;
+  const trimmedChars = reviewText.trim().length;
+  const serviceLabel = PRO_SERVICE_LABELS[job.serviceType];
   const proFirst = (job.repairProName || "").trim().split(/\s+/)[0];
   return (
     <div className="space-y-4 pt-3">
       <OnaTitle
         title="How was the job?"
-        subtitle={`Rate your ${PRO_SERVICE_LABELS[job.serviceType] || "Service Pro"} and leave a short review`}
+        subtitle={
+          serviceLabel
+            ? `Rate the ${serviceLabel} service and leave a short review`
+            : "Rate the service and leave a short review"
+        }
       />
       {payoutPending ? (
         <p className="inline-block rounded-full bg-ona-brand-soft px-3 py-1.5 text-[11px] font-semibold text-ona-brand-ink">
@@ -61,25 +67,40 @@ export function ReviewForm({
           htmlFor="job-review-text"
           className="mb-1.5 block text-[13px] font-semibold text-ona-ink"
         >
-          Review <span className="font-normal text-ona-muted">(optional)</span>
+          Review
         </label>
         <textarea
           id="job-review-text"
           value={reviewText}
           onChange={(e) => setReviewText(e.target.value.slice(0, REVIEW_MAX))}
           maxLength={REVIEW_MAX}
+          minLength={REVIEW_MIN}
+          required
           rows={4}
           placeholder="Share your experience..."
           className="w-full resize-none rounded-ona-ctl border border-ona-border bg-ona-field px-3.5 py-3 text-[13px] font-medium text-ona-ink outline-none transition-colors focus:border-ona-ink"
         />
-        <p
-          className={cn(
-            "mt-1 text-right text-[11px] font-semibold tabular-nums",
-            reviewChars >= REVIEW_MAX ? "text-ona-brand-ink" : "text-ona-muted",
-          )}
-        >
-          {reviewChars}/{REVIEW_MAX}
-        </p>
+        <div className="mt-1 flex items-center justify-between text-[11px] font-semibold">
+          <span
+            className={cn(
+              trimmedChars > 0 && trimmedChars < REVIEW_MIN
+                ? "text-ona-brand-ink"
+                : "text-ona-muted",
+            )}
+          >
+            {trimmedChars < REVIEW_MIN
+              ? `Minimum ${REVIEW_MIN} characters`
+              : "Looks good"}
+          </span>
+          <span
+            className={cn(
+              "tabular-nums",
+              reviewChars >= REVIEW_MAX ? "text-ona-brand-ink" : "text-ona-muted",
+            )}
+          >
+            {reviewChars}/{REVIEW_MAX}
+          </span>
+        </div>
       </div>
     </div>
   );

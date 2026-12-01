@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { NoHistoryIllustration } from "@/components/requests/no-history-illustration";
 import { cn } from "@/lib/utils";
 import type { AdminRow, OnAction } from "./types";
@@ -11,8 +12,23 @@ export function ReferralsTab({
   refEvents: AdminRow[];
   onAction: OnAction;
 }) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const runAction = async (
+    id: string,
+    action: string,
+    body: Record<string, unknown>,
+  ) => {
+    if (busyId === id) return;
+    setBusyId(id);
+    try {
+      await onAction(action, body);
+    } finally {
+      setBusyId((prev) => (prev === id ? null : prev));
+    }
+  };
   return (
-    <div className="w-full bg-white dark:bg-[#0b0b0e] border border-gray-200 dark:border-[#27272a] rounded-2xl shadow-xs overflow-hidden min-h-[480px] flex flex-col">
+    <div className="w-full bg-white dark:bg-[#0b0b0e] border border-gray-200 dark:border-[#27272a] rounded-2xl shadow-xs overflow-hidden min-h-120 flex flex-col">
       {/* Card Header */}
       <div className="px-6 pt-5 pb-4">
         <h2 className="text-base sm:text-lg font-bold text-gray-900 dark:text-white select-none">
@@ -30,7 +46,7 @@ export function ReferralsTab({
         </div>
       ) : (
         <div className="flex-1 overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[760px] border-collapse">
+          <table className="w-full text-left text-xs min-w-190 border-collapse">
             <thead className="bg-[#f3f4f6] dark:bg-[#18171c] border-y border-gray-200 dark:border-[#27272a]">
               <tr className="text-gray-900 dark:text-gray-200 text-xs font-semibold select-none">
                 <th className="py-3 pl-6 pr-4 font-semibold">Referrer</th>
@@ -75,26 +91,28 @@ export function ReferralsTab({
                         <>
                           <button
                             type="button"
+                            disabled={busyId === String(ev.id)}
                             onClick={() =>
-                              onAction("approve-referral", {
+                              void runAction(String(ev.id), "approve-referral", {
                                 id: ev.id,
                                 rewardAmount: 500,
                                 reason: "Approved",
                               })
                             }
-                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-semibold cursor-pointer transition-colors"
                           >
-                            Approve
+                            {busyId === String(ev.id) ? "Saving…" : "Approve"}
                           </button>
                           <button
                             type="button"
+                            disabled={busyId === String(ev.id)}
                             onClick={() =>
-                              onAction("reject-referral", {
+                              void runAction(String(ev.id), "reject-referral", {
                                 id: ev.id,
                                 reason: "Rejected",
                               })
                             }
-                            className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-semibold cursor-pointer transition-colors"
+                            className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] font-semibold cursor-pointer transition-colors"
                           >
                             Reject
                           </button>

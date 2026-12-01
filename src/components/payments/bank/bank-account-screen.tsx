@@ -15,6 +15,10 @@ import type { BankDetailsValue } from "@/components/auth/bank-details-fields/typ
 import { ConfirmCancelSheet } from "@/components/ui/confirm-cancel-sheet";
 import { BankVerifyPanel } from "@/components/profile/security/shared/bank-verify-panel";
 import { changeBankAccount } from "@/lib/security/change-bank-client";
+import {
+  backendUpdateProfile,
+  isAppBackendOnline,
+} from "@/lib/supabase/app-api";
 import { PaymentsScreenHeader } from "../payments-screen-header";
 import { BankSelectDropdown } from "./bank-select-dropdown";
 import { BankAccountFields } from "./bank-account-fields";
@@ -144,8 +148,10 @@ export function BankAccountScreen() {
       bankAccountNumber: num,
     };
 
-    // Changing a saved account goes through the verified path; the server rejects
-    // the generic profile save for a different account.
+    // Changing a saved account goes through the verified path; first-time setup
+    // persists directly via /api/profile/update and awaits confirmation before
+    // showing success so server rejections never silently roll back.
+    let savedRemotely = false;
     if (onFile) {
       const { ensureAppSession } = await import("@/lib/supabase/session");
       const session = await ensureAppSession().catch(() => null);
@@ -166,9 +172,25 @@ export function BankAccountScreen() {
         return;
       }
       setBankProof("");
+      savedRemotely = true;
+    } else if (isAppBackendOnline()) {
+      const { ensureAppSession } = await import("@/lib/supabase/session");
+      const session = await ensureAppSession().catch(() => null);
+      if (!session?.accessToken) {
+        setBusy(false);
+        setErr("Your session expired. Please sign in again.");
+        return;
+      }
+      const saveErr = await backendUpdateProfile(session.accessToken, next);
+      if (saveErr) {
+        setBusy(false);
+        setErr(saveErr);
+        return;
+      }
+      savedRemotely = true;
     }
 
-    const e = updateUserProfile(next);
+    const e = updateUserProfile({ ...next, skipRemote: savedRemotely });
     setBusy(false);
     if (e) {
       setErr(e);
