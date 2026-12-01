@@ -23,7 +23,8 @@ export type ResolveAccountResult =
   | { status: "unavailable"; code: "no_keys" | "provider_error"; message: string };
 
 const RESOLVE_URL = "https://api.flutterwave.com/v3/accounts/resolve";
-const TIMEOUT_MS = 8_000;
+/** Flutterwave waits on the bank's own name check (NIP), which can take 10–20s for some banks. */
+const TIMEOUT_MS = 15_000;
 const NOT_FOUND_MESSAGE = "Could not verify account. Check bank and account number.";
 
 export async function resolveBankAccount(input: {

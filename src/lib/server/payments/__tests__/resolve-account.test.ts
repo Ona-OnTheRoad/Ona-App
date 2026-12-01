@@ -45,6 +45,26 @@ describe("resolveBankAccount", () => {
     }
   });
 
+  it("waits up to 15s, and a timed-out lookup is unavailable, never not_found", async () => {
+    vi.stubEnv("FLUTTERWAVE_SECRET_KEY", "flw-test-key");
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation(() =>
+      AbortSignal.abort(new DOMException("The operation was aborted due to timeout", "TimeoutError")),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        init?.signal?.throwIfAborted();
+        return new Response("{}", { status: 200 });
+      }),
+    );
+    try {
+      expect(await resolveBankAccount(ACCOUNT)).toMatchObject({ status: "unavailable", code: "provider_error" });
+      expect(timeout).toHaveBeenCalledWith(15_000);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
   it("unavailable when no key is configured", async () => {
     vi.stubEnv("FLUTTERWAVE_SECRET_KEY", "");
     expect(await resolveBankAccount(ACCOUNT)).toMatchObject({ status: "unavailable", code: "no_keys" });

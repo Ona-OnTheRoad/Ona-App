@@ -360,3 +360,9 @@ Code: new `resend-signup-email.test.ts` (6 tests) passes. 4 of its tests fail on
 - set `RESEND_FROM_EMAIL` and `NEXT_PUBLIC_SUPPORT_EMAIL` on Vercel
 - set up Supabase Auth SMTP for password reset
 - live inbox check after deploy
+
+## Bank name lookup timeout (2026-12-01)
+
+Approved scope: [review guide](review-guides/bank-resolve-timeout.md) on branch `fix/bank-resolve-timeout`. On dev.o-n-a.io, `POST /api/payments/resolve-account` returned 503 after 8.20s. That matches the 8s abort on the Flutterwave `accounts/resolve` call, which waits on the bank's NIP name check. `resolveBankAccount` now waits 15s, and the lookup route sets `maxDuration = 30`. The shared save paths (signup preflight, bank-save, security action) also get the 15s wait through `bankNameForSave`. Their outcomes don't change. No protected payment logic changed and no migration.
+
+Code: a new timeout test passes; it fails if the timeout goes back to 8s. 10 related vitest files / 154 tests pass. Typecheck is clean apart from the pglite files, which fail because the dependency isn't installed locally; that failure was already there. Independent review is pending. External: deploy to dev. Then confirm from the Vercel log that the slow call is to Flutterwave, and re-test the bank that failed on `/settings/payments/bank`. A bank that takes more than 15s will still fail with the same 503.
