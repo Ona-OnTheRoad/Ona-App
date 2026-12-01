@@ -107,7 +107,7 @@ export async function sendSignupConfirmationEmail(input: {
   return sendResendEmail({ to: input.to, subject, html, text });
 }
 
-const DEFAULT_SUPPORT_EMAIL = "support@ona.com";
+const DEFAULT_SUPPORT_EMAIL = "support@o-n-a.io";
 
 function getSupportEmail(): string {
   return process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || DEFAULT_SUPPORT_EMAIL;
