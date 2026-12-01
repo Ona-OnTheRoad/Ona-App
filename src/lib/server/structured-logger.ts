@@ -2,6 +2,8 @@ import "server-only";
 const SAFE_CONTEXT_KEYS = new Set([
   "requestId", "jobId", "paymentId", "route", "operation", "provider",
   "status", "outcome", "attempt", "errorCode", "errorName",
+  // Bank name lookup diagnostics: never a full account number or holder name.
+  "durationMs", "httpStatus", "bankCode", "accountLast4",
 ]);
 
 type LogContext = Record<string, unknown>;

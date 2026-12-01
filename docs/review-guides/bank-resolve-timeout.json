@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "bank-resolve-timeout",
-  "title": "Bank name lookup waits long enough for slow banks (8s → 15s provider timeout)",
+  "title": "Bank name lookup: 15s provider timeout, clear blank-name message, per-lookup diagnostics log",
   "plan": "docs/review-guides/bank-resolve-timeout.md",
   "reviewedCommit": null,
   "requirements": [
@@ -62,9 +62,37 @@
       ]
     },
     {
+      "id": "blank-name-message",
+      "stage": "code",
+      "expectation": "A Flutterwave 200 with status success and a blank or whitespace account_name returns not_found with the message \"The bank didn't return a name for this account. Check the details or try again.\", never the provider's 'Account details fetched'. No name is stored by any save path.",
+      "affectedAreas": [
+        "src/lib/server/payments/resolve-account.ts"
+      ],
+      "verification": "Unit test with the exact response body seen live for OPay 100004.",
+      "status": "pending",
+      "evidence": [
+        "resolve-account.test.ts 'a blank holder name is refused with a clear message…' passes locally."
+      ]
+    },
+    {
+      "id": "lookup-diagnostics-log",
+      "stage": "code",
+      "expectation": "Every provider lookup writes one payment.bank_resolve.lookup JSON line with outcome, durationMs, httpStatus (when there is a response), bankCode, accountLast4 and requestId. It is info for resolved/not_found and warn for blank_name/timeout/network_error/provider_error/bad_response. The full account number and holder name never appear. No line is written when the provider isn't called (no key, invalid input).",
+      "affectedAreas": [
+        "src/lib/server/payments/resolve-account.ts",
+        "src/lib/server/structured-logger.ts",
+        "src/app/api/payments/resolve-account/route.ts"
+      ],
+      "verification": "Unit tests capturing console.info/warn output.",
+      "status": "pending",
+      "evidence": [
+        "resolve-account.test.ts 'lookup diagnostics log' (3 tests) pass locally, including the assertion that the full number and holder name are absent. Full suite: 384 files / 3517 tests pass; the 6 *.pglite.test.ts files fail to load (dependency not installed locally, pre-existing). tsc clean apart from pglite files; eslint clean on changed files."
+      ]
+    },
+    {
       "id": "live-slow-bank-resolves",
       "stage": "live",
-      "expectation": "On dev.o-n-a.io, a name lookup on /settings/payments/bank for the previously failing bank returns the holder name. If it still fails, the Vercel log shows the api.flutterwave.com call as the slow one.",
+      "expectation": "On dev.o-n-a.io, a name lookup on /settings/payments/bank for the previously failing bank returns the holder name. If it still fails, the Vercel log shows the api.flutterwave.com call as the slow one. The payment.bank_resolve.lookup log line for that request shows the outcome and durationMs.",
       "affectedAreas": [
         "dev.o-n-a.io deployment"
       ],
@@ -75,12 +103,14 @@
   ],
   "remainingWork": {
     "code": [
-      "Verified none planned beyond this change; caching or a single retry would be a separate guide if timeouts continue."
+      "Decide, from log data, whether a blank name should be saved as unresolved on signup/first-time setup (needs a separate guide and product approval)."
     ],
     "external": [
       "Deploy to dev.o-n-a.io.",
+      "Look up OPay 100004 on dev and read the payment.bank_resolve.lookup line.",
       "Confirm from the Vercel log of a slow lookup that the time is in the Flutterwave call.",
-      "Re-test the previously failing bank on /settings/payments/bank."
+      "Re-test the previously failing bank on /settings/payments/bank.",
+      "Ask Flutterwave support why OPay names come back blank."
     ]
   }
 }
