@@ -5,16 +5,16 @@
  * Usage:
  *   npm run db:sync
  *   SUPABASE_DB_PASSWORD=... npm run db:sync
+ *   npm run db:sync:prod   # uses .env.prod only (ONA_ENV=prod)
  */
 import pg from "pg";
-import { config } from "dotenv";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "./load-env.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: resolve(root, ".env.local") });
-config({ path: resolve(root, ".env") });
+const { envFile } = loadEnv(root);
 
 const REF =
   process.env.SUPABASE_PROJECT_REF ||
@@ -84,7 +84,7 @@ async function connect() {
 async function main() {
   if (!password && !process.env.DATABASE_URL) {
     console.error(
-      "[db:sync] Set SUPABASE_DB_PASSWORD or DATABASE_URL in .env.local"
+      `[db:sync] Set SUPABASE_DB_PASSWORD or DATABASE_URL in ${envFile}`
     );
     process.exit(1);
   }

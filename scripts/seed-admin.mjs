@@ -1,18 +1,19 @@
 #!/usr/bin/env node
 /**
  * Seed the single Super Admin for Ona.
- * Requires SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY in env (.env.local).
+ * Requires SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY in the loaded env file.
  *
- * Usage: node scripts/seed-admin.mjs
+ * Usage:
+ *   node scripts/seed-admin.mjs
+ *   npm run db:seed-admin:prod   # uses .env.prod only (ONA_ENV=prod)
  */
 import { createClient } from "@supabase/supabase-js";
-import { config } from "dotenv";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "./load-env.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: resolve(root, ".env.local") });
-config({ path: resolve(root, ".env") });
+const { envFile } = loadEnv(root);
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
 const serviceKey =
@@ -23,7 +24,7 @@ const fullName = (process.env.ADMIN_SEED_NAME || "Super Admin").trim();
 
 if (!email || !password) {
   console.error(
-    "[seed-admin] Set ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD in .env.local (see .env.example)"
+    `[seed-admin] Set ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD in ${envFile} (see .env.example)`
   );
   process.exit(1);
 }
