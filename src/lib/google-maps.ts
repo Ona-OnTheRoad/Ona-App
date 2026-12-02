@@ -27,6 +27,12 @@ export const GOOGLE_MAPS_LIBRARIES: (
   "places" | "geometry" | "drawing" | "visualization"
 )[] = ["places"];
 
+/**
+ * If the Google script has not finished loading after this long (blocked or very
+ * slow network), every map surface gives up on Google and shows OpenStreetMap.
+ */
+export const GOOGLE_MAPS_LOAD_TIMEOUT_MS = 6000;
+
 export function getGoogleMapsApiKey(): string {
   if (typeof process === "undefined") return "";
   return (
