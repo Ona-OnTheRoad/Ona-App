@@ -7,6 +7,7 @@ import {
 } from "@/lib/server/payments/escrow-store";
 import { getFlutterwaveNgnBalances } from "@/lib/server/payments/providers";
 import { isResendConfigured, sendResendEmail } from "@/lib/server/resend";
+import { payoutFloatAlertEmail } from "@/lib/server/email/templates";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/env";
 import { createServiceSupabase } from "@/lib/supabase/server";
 
@@ -135,8 +136,10 @@ export async function checkPayoutFloatAndAlert(): Promise<{
         .not("email", "is", null);
     }
     const day = new Date().toISOString().slice(0, 10);
-    const subject = "Payouts are waiting on Flutterwave balance";
-    const text = `Flutterwave Available is ${money(balances.available)} (Ledger ${money(balances.ledger)}), but ${pending.length} Service Pro payout${pending.length === 1 ? "" : "s"} totalling ${money(status.owedNgn)} ${pending.length === 1 ? "is" : "are"} waiting. Short by ${money(status.shortfallNgn)}.\n\nTop up the Available balance, or wait for collected funds to settle. Payouts retry every 10 minutes and are suspended for manual release after 24 hours. Open Admin > Payments to see them.`;
+    const summary = `Flutterwave Available is ${money(balances.available)} (Ledger ${money(balances.ledger)}), but ${pending.length} Service Pro payout${pending.length === 1 ? "" : "s"} totalling ${money(status.owedNgn)} ${pending.length === 1 ? "is" : "are"} waiting. Short by ${money(status.shortfallNgn)}.`;
+    const guidance =
+      "Top up the Available balance, or wait for collected funds to settle. Payouts retry every 10 minutes and are suspended for manual release after 24 hours. Open Admin > Payments to see them.";
+    const { subject, html, text } = payoutFloatAlertEmail({ summary, guidance });
     let emailed = 0;
     for (const row of (staff.data || []) as Array<{ id: string; email: string | null }>) {
       if (!row.email) continue;
@@ -147,7 +150,7 @@ export async function checkPayoutFloatAndAlert(): Promise<{
         category: "payments",
         priority: "normal",
         title: subject,
-        body: text.split("\n")[0],
+        body: summary,
         groupKey: `payout-float-low-${day}`,
         push: false,
       });
@@ -156,7 +159,7 @@ export async function checkPayoutFloatAndAlert(): Promise<{
         to: row.email,
         subject,
         text,
-        html: `<p>${text.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br>")}</p>`,
+        html,
       });
       if (sent.ok) emailed++;
     }

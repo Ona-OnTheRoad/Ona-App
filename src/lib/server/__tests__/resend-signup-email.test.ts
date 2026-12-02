@@ -36,7 +36,7 @@ describe("sendSignupConfirmationEmail branding", () => {
     });
     expect(res).toEqual({ ok: true, id: "email_1" });
     const body = lastBody();
-    expect(body.html).toContain(">Ona</p>");
+    expect(body.html).toContain('alt="Ona"');
     for (const part of [body.html, body.text, body.subject]) {
       expect(part).not.toMatch(/Oga|Mecho/);
     }
@@ -54,15 +54,15 @@ describe("sendSignupConfirmationEmail branding", () => {
     expect(lastBody().subject).toBe(subject);
   });
 
-  it("falls back to support@ona.com when NEXT_PUBLIC_SUPPORT_EMAIL is unset", async () => {
+  it("falls back to support@o-n-a.io when NEXT_PUBLIC_SUPPORT_EMAIL is unset", async () => {
     await sendSignupConfirmationEmail({
       to: "user@example.test",
       fullName: "Ada Obi",
       accountType: "motorist",
     });
     const body = lastBody();
-    expect(body.text).toContain("contact support@ona.com.");
-    expect(body.html).toContain("contact support@ona.com.");
+    expect(body.text).toContain("contact support@o-n-a.io.");
+    expect(body.html).toContain("contact support@o-n-a.io.");
   });
 
   it("uses NEXT_PUBLIC_SUPPORT_EMAIL when set, escaped in HTML", async () => {
@@ -75,7 +75,7 @@ describe("sendSignupConfirmationEmail branding", () => {
     const body = lastBody();
     expect(body.text).toContain("contact help&care@ona.test.");
     expect(body.html).toContain("contact help&amp;care@ona.test.");
-    expect(body.html).not.toContain("support@ona.com");
+    expect(body.html).not.toContain("support@o-n-a.io");
   });
 
   it("escapes the first name in HTML", async () => {
@@ -85,7 +85,7 @@ describe("sendSignupConfirmationEmail branding", () => {
       accountType: "motorist",
     });
     const body = lastBody();
-    expect(body.html).toContain("Hi &lt;b&gt;Ada&lt;/b&gt;,");
+    expect(body.html).toContain("Welcome to Ona, &lt;b&gt;Ada&lt;/b&gt;");
     expect(body.html).not.toContain("<b>Ada</b>");
   });
 });

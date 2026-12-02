@@ -8,7 +8,7 @@ import { navigateBack } from "@/lib/navigation";
 import { useApp } from "@/lib/store";
 import { SupportScreenHeader } from "./support-screen-header";
 
-const DEFAULT_SUPPORT_EMAIL = "support@ona.com";
+const DEFAULT_SUPPORT_EMAIL = "support@o-n-a.io";
 
 const FAQ_ITEMS: { q: string; a: string }[] = [
   {

@@ -1,4 +1,5 @@
 import "server-only";
+import { welcomeEmail } from "@/lib/server/email/templates";
 /**
  * Resend email helper (free tier: https://resend.com)
  * Env: RESEND_API_KEY, RESEND_FROM_EMAIL (e.g. Ona <onboarding@resend.dev>)
@@ -64,59 +65,9 @@ export async function sendSignupConfirmationEmail(input: {
   fullName: string;
   accountType: "motorist" | "professional";
 }): Promise<{ ok: true; id?: string } | { ok: false; error: string }> {
-  const roleLabel =
-    input.accountType === "professional" ? "Service Pro" : "Customer";
-  const first = input.fullName.trim().split(/\s+/)[0] || "there";
-  const appUrl =
-    process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://336699.vercel.app";
-  const supportEmail = getSupportEmail();
-
-  const subject = `Welcome to Ona: your ${roleLabel} account is ready`;
-  const text = [
-    `Hi ${first},`,
-    ``,
-    `Your Ona ${roleLabel} account is registered and saved on our servers.`,
-    ``,
-    `Log in: ${appUrl}/login/signin`,
-    ``,
-    `If you did not create this account, contact ${supportEmail}.`,
-    ``,
-    `Ona`,
-  ].join("\n");
-
-  const html = `
- <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0f172a">
- <p style="font-size:22px;font-weight:800;margin:0 0 4px">Ona</p>
- <p style="color:#64748b;margin:0 0 20px;font-size:13px">Roadside help when you need it</p>
- <h1 style="font-size:18px;margin:0 0 12px">Account confirmed</h1>
- <p style="font-size:14px;line-height:1.5;margin:0 0 12px">Hi ${escapeHtml(first)},</p>
- <p style="font-size:14px;line-height:1.5;margin:0 0 12px">
- Your <strong>${roleLabel}</strong> account is registered on Ona and will appear in our admin systems.
- </p>
- <p style="margin:20px 0">
- <a href="${appUrl}/login/signin"
- style="display:inline-block;background:#323231;color:#fff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:700;font-size:14px">
- Log in to Ona
- </a>
- </p>
- <p style="font-size:12px;color:#64748b;line-height:1.4">
- If you did not create this account, ignore this email or contact ${escapeHtml(supportEmail)}.
- </p>
- </div>`;
-
+  const { subject, html, text } = welcomeEmail({
+    fullName: input.fullName,
+    accountType: input.accountType,
+  });
   return sendResendEmail({ to: input.to, subject, html, text });
-}
-
-const DEFAULT_SUPPORT_EMAIL = "support@ona.com";
-
-function getSupportEmail(): string {
-  return process.env.NEXT_PUBLIC_SUPPORT_EMAIL?.trim() || DEFAULT_SUPPORT_EMAIL;
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
 }
