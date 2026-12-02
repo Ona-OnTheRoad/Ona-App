@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getGoogleMapsApiKey, shouldUseLiveMaps } from "@/lib/google-maps";
+import { GoogleMapErrorBoundary } from "@/components/map/shared/google-map-error-boundary";
 import { useLocationGate } from "@/lib/location-gate";
 import type { Technician } from "@/lib/types";
 import { LiveGoogleMap } from "./service-map/live-google-map";
@@ -33,7 +34,8 @@ export function ServiceMap({
     } catch {
       /* ignore */
     }
-    setMapFailed(false);
+    // No setMapFailed(false) here: it starts false, and resetting on mount would undo a
+    // failure reported by the error boundary during the very first render.
   }, [apiKey]);
 
   // Catch Google billing / auth errors → OSM for this session only
@@ -76,14 +78,14 @@ export function ServiceMap({
     );
   }
 
+  const fail = () => setMapFailed(true);
   return (
-    <LiveGoogleMap
-      key={`${apiKey.slice(-6)}-${retryTick}`}
-      technicians={technicians}
-      onSelect={onSelect}
-      onFatalError={() => {
-        setMapFailed(true);
-      }}
-    />
+    <GoogleMapErrorBoundary key={`${apiKey.slice(-6)}-${retryTick}`} onError={fail}>
+      <LiveGoogleMap
+        technicians={technicians}
+        onSelect={onSelect}
+        onFatalError={fail}
+      />
+    </GoogleMapErrorBoundary>
   );
 }

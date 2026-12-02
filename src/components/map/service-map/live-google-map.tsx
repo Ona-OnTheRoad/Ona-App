@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { GOOGLE_MAPS_LOAD_TIMEOUT_MS } from "@/lib/google-maps";
 import { useOnaGoogleMaps } from "@/lib/google-maps-loader";
 import { useApp } from "@/lib/store";
 import type { Technician } from "@/lib/types";
@@ -17,6 +18,11 @@ export function LiveGoogleMap({
 }) {
   const { isLoaded, loadError } = useOnaGoogleMaps();
   const { theme } = useApp();
+  // Latest callback, so a parent re-render (new function identity) never restarts the timer below.
+  const fatalRef = useRef(onFatalError);
+  useEffect(() => {
+    fatalRef.current = onFatalError;
+  }, [onFatalError]);
 
   useEffect(() => {
     if (loadError) {
@@ -26,6 +32,16 @@ export function LiveGoogleMap({
       );
     }
   }, [loadError, onFatalError]);
+
+  // The script can hang without ever erroring (blocked or very slow network). Without
+  // this the home map would sit on "Loading live Google Maps…" forever.
+  useEffect(() => {
+    if (isLoaded || loadError) return;
+    const timer = window.setTimeout(() => {
+      fatalRef.current("Google Maps took too long to load.");
+    }, GOOGLE_MAPS_LOAD_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, [isLoaded, loadError]);
 
   if (loadError) {
     return (

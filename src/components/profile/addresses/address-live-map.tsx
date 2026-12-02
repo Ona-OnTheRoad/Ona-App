@@ -1,10 +1,11 @@
 "use client";
 
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { GoogleMap, Marker } from "@react-google-maps/api";
 import { MapPinOff, RefreshCw } from "lucide-react";
-import { shouldUseLiveMaps } from "@/lib/google-maps";
+import { GoogleMapErrorBoundary } from "@/components/map/shared/google-map-error-boundary";
+import { GOOGLE_MAPS_LOAD_TIMEOUT_MS, shouldUseLiveMaps } from "@/lib/google-maps";
 import { useOnaGoogleMaps } from "@/lib/google-maps-loader";
 import { applyOnaMapTheme, mapRenderOptions } from "@/lib/map-theme";
 import { useApp } from "@/lib/store";
@@ -31,26 +32,6 @@ const RED_PIN_SVG = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(
     <circle cx="12" cy="9" r="2.8" fill="#FFFFFF"/>
   </svg>`
 )}`;
-
-class GoogleMapErrorBoundary extends Component<
-  { onError: () => void; children: ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-
-  static getDerivedStateFromError() {
-    return { hasError: true };
-  }
-
-  componentDidCatch() {
-    this.props.onError();
-  }
-
-  render() {
-    if (this.state.hasError) return null;
-    return this.props.children;
-  }
-}
 
 interface AddressLiveMapProps {
   pin: { lat: number; lng: number };
@@ -101,7 +82,7 @@ export function AddressLiveMap({ pin, onPinChange }: AddressLiveMapProps) {
       if (!isLoaded) {
         setGoogleFailed(true);
       }
-    }, 6000);
+    }, GOOGLE_MAPS_LOAD_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [live, isLoaded, googleFailed]);
 
