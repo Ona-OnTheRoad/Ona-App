@@ -51,11 +51,13 @@ DATABASE_URL=<Session pooler connection string, see below>
 Then, **once per new Supabase project**:
 
 ```bash
-npm run db:setup     # applies the schema, creates the admin Auth user + profile, syncs
+npm run db:setup          # local/dev: reads .env.local
+npm run db:setup:prod     # prod (e.g. ona-vercel-prod): reads .env.prod only
 ```
 
-`db:setup` creates the admin's Supabase Auth user first (the `profiles` table references Auth users), then the
-admin profile. Re-running it is safe. To seed only the admin later: `npm run db:seed-admin`.
+Keep local and prod credentials in separate files — do not copy prod keys into `.env.local`.
+`db:setup` / `db:setup:prod` create the admin's Supabase Auth user first (the `profiles` table references Auth users), then the
+admin profile. Re-running is safe. To seed only the admin later: `npm run db:seed-admin` or `npm run db:seed-admin:prod`.
 
 **Database connection:** in the Supabase dashboard open **Connect** and copy the **Session pooler** string
 (`postgresql://postgres.<ref>:<db-password>@aws-*.pooler.supabase.com:5432/postgres`). The direct host

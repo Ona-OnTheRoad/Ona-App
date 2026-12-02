@@ -48,6 +48,8 @@ Without `.env.local` the app has no database and stays on its loading screen.
 2. `db:sync` — applies every pending file in `supabase/migrations/` (tracked in `public.schema_migrations`) and reloads the API schema.
 3. `db:seed-admin` — creates or updates the admin from `ADMIN_SEED_EMAIL` / `ADMIN_SEED_PASSWORD`.
 
+Local scripts read `.env.local`. To target the prod Supabase project without touching `.env.local`, put those keys in `.env.prod` and run `npm run db:setup:prod` (or `db:apply:prod` / `db:sync:prod` / `db:seed-admin:prod`).
+
 The payout-retry migration needs the `pg_cron` and `pg_net` extensions enabled on the project. Never edit an applied migration; add a new one.
 
 ## Scripts
@@ -60,8 +62,10 @@ The payout-retry migration needs the `pg_cron` and `pg_net` extensions enabled o
 | `npm run typecheck`                              | `tsc --noEmit`                                                             |
 | `npm test` / `npm run test:watch`                | Vitest (once / watch)                                                      |
 | `npm run check:server-boundaries`                | Fails if server-only code reaches the client bundle (CI runs it)           |
-| `npm run db:setup`                               | `db:apply` + `db:sync` + `db:seed-admin`                                   |
+| `npm run db:setup`                               | `db:apply` + `db:sync` + `db:seed-admin` (uses `.env.local`)               |
 | `npm run db:apply` / `db:sync` / `db:seed-admin` | The three steps individually                                               |
+| `npm run db:setup:prod`                          | Same as `db:setup`, but loads `.env.prod` only (`ONA_ENV=prod`)            |
+| `npm run db:apply:prod` / `db:sync:prod` / `db:seed-admin:prod` | Prod variants of the three steps                              |
 | `npm run db:seed-mechanic`                       | Seed the mechanic taxonomy                                                 |
 | `npm run db:seed-automedics`                     | Seed the Automedics shop catalog                                           |
 | `npm run vehicles:catalog`                       | Rebuild the vehicle make/model catalog data                                |

@@ -9,17 +9,17 @@
  * Usage:
  *   SUPABASE_DB_PASSWORD='your-db-password' npm run db:apply
  *   DATABASE_URL='postgresql://...' npm run db:apply
+ *   npm run db:apply:prod   # uses .env.prod only (ONA_ENV=prod)
  */
 import pg from "pg";
 import { createClient } from "@supabase/supabase-js";
-import { config } from "dotenv";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadEnv } from "./load-env.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-config({ path: resolve(root, ".env.local") });
-config({ path: resolve(root, ".env") });
+const { envFile } = loadEnv(root);
 
 const REF =
   process.env.SUPABASE_PROJECT_REF ||
@@ -29,7 +29,7 @@ const REF =
     .split("/")[0] ||
   "";
 
-/** Super Admin identity comes from .env.local (never hard-coded; see .env.example). */
+/** Super Admin identity comes from the loaded env file (never hard-coded; see .env.example). */
 const email = (process.env.ADMIN_SEED_EMAIL || "").trim();
 const fullName = (process.env.ADMIN_SEED_NAME || "Super Admin").trim();
 
@@ -49,7 +49,7 @@ async function resolveAdminAuthId() {
     console.error(`
 [apply-schema] Cannot set up the admin account.
 
-Set these in .env.local (see .env.example):
+Set these in ${envFile} (see .env.example):
   ADMIN_SEED_EMAIL, ADMIN_SEED_PASSWORD   the Super Admin you will log in with
   NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   to create that Auth user
 or set ADMIN_AUTH_USER_ID to the id of an existing Auth user.
@@ -94,7 +94,7 @@ function buildDatabaseUrl() {
 async function main() {
   const adminAuthId = await resolveAdminAuthId();
   if (!email) {
-    console.error("[apply-schema] Set ADMIN_SEED_EMAIL in .env.local (see .env.example).");
+    console.error(`[apply-schema] Set ADMIN_SEED_EMAIL in ${envFile} (see .env.example).`);
     process.exit(1);
   }
   const sqlPath = resolve(
